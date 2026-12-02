@@ -7,6 +7,8 @@ struct CTSCase {
     let name: String
     let selector: String
     let invalid: Bool
+    /// The JSON document the selector is evaluated against.
+    let document: Any?
     /// The expected result lists: one list for `result`, several for
     /// `results`. Only present for valid selectors.
     let expected: [[Any]]?
@@ -42,6 +44,7 @@ enum CTS {
                 name: t["name"] as? String ?? "<missing name>",
                 selector: t["selector"] as? String ?? "",
                 invalid: t["invalid_selector"] as? Bool ?? false,
+                document: t["document"],
                 expected: expected
             )
         }
@@ -119,5 +122,18 @@ final class ConformanceTests: XCTestCase {
         // The vendored suite has 738 cases; a change means it was
         // re-fetched and the expected-failure list must be reviewed.
         XCTAssertEqual(CTS.all.count, 738)
+    }
+
+    /// M1: every suite `document` must parse with the strict reader.
+    func testEverySuiteDocumentParses() throws {
+        var checked = 0
+        for testCase in CTS.all where testCase.document != nil {
+            let data = try JSONSerialization.data(
+                withJSONObject: testCase.document!, options: []
+            )
+            _ = try JSONReader().parse(data)
+            checked += 1
+        }
+        XCTAssertEqual(checked, 475)
     }
 }
