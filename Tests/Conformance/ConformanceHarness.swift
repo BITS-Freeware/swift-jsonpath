@@ -1,0 +1,123 @@
+import Foundation
+import JSONPath
+import XCTest
+
+/// One case from the JSONPath Compliance Test Suite (`cts.json`).
+struct CTSCase {
+    let name: String
+    let selector: String
+    let invalid: Bool
+    /// The expected result lists: one list for `result`, several for
+    /// `results`. Only present for valid selectors.
+    let expected: [[Any]]?
+}
+
+/// Loads the vendored compliance test suite.
+enum CTS {
+    /// All cases, in file order.
+    static let all: [CTSCase] = load()
+
+    static func load() -> [CTSCase] {
+        guard
+            let url = Bundle.module.url(
+                forResource: "cts", withExtension: "json",
+                subdirectory: "jsonpath-compliance-test-suite"
+            ),
+            let data = try? Data(contentsOf: url),
+            let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let tests = top["tests"] as? [[String: Any]]
+        else {
+            fatalError("could not load cts.json from test resources")
+        }
+        return tests.map { t in
+            let expected: [[Any]]?
+            if let result = t["result"] as? [[Any]] {
+                expected = [result]
+            } else if let results = t["results"] as? [[Any]] {
+                expected = results
+            } else {
+                expected = nil
+            }
+            return CTSCase(
+                name: t["name"] as? String ?? "<missing name>",
+                selector: t["selector"] as? String ?? "",
+                invalid: t["invalid_selector"] as? Bool ?? false,
+                expected: expected
+            )
+        }
+    }
+}
+
+/// Runs every suite case and reports which ones fail.
+///
+/// A case passes when the library behaves the way the case requires:
+/// an `invalid_selector` case passes when parsing throws; a valid case
+/// passes when parsing succeeds and the evaluation result matches one
+/// of the expected lists.
+enum ConformanceRunner {
+    struct Failure: CustomStringConvertible {
+        let name: String
+        let reason: String
+        var description: String { "\(name): \(reason)" }
+    }
+
+    static func run() -> [Failure] {
+        CTS.all.map { run($0) }.compactMap { $0 }
+    }
+
+    static func run(_ testCase: CTSCase) -> Failure? {
+        do {
+            _ = try Query(testCase.selector)
+            if testCase.invalid {
+                return Failure(
+                    name: testCase.name,
+                    reason: "selector is invalid but parsing succeeded"
+                )
+            }
+            // Evaluation is not implemented until M3; every valid case
+            // fails here until then.
+            return Failure(
+                name: testCase.name,
+                reason: "evaluation not implemented"
+            )
+        } catch {
+            if testCase.invalid {
+                return nil // expected to fail to parse
+            }
+            return Failure(name: testCase.name, reason: String(describing: error))
+        }
+    }
+}
+
+final class ConformanceTests: XCTestCase {
+    func testAllSuiteCases() throws {
+        let failures = ConformanceRunner.run()
+        let expected = Set(ExpectedFailures.names)
+        let actual = Set(failures.map(\.name))
+
+        let unexpected = actual.subtracting(expected).sorted()
+        let stale = expected.subtracting(actual).sorted()
+
+        var problems: [String] = []
+        if !unexpected.isEmpty {
+            problems.append("unexpected failures:\n  " + unexpected.joined(separator: "\n  "))
+        }
+        if !stale.isEmpty {
+            problems.append("stale expected-failure entries:\n  " + stale.joined(separator: "\n  "))
+        }
+        if !problems.isEmpty {
+            let summary = failures.prefix(20).map(\.description).joined(separator: "\n")
+            XCTFail(
+                "conformance mismatch (\(failures.count) failing of \(CTS.all.count)):\n"
+                + problems.joined(separator: "\n")
+                + (failures.count > 20 ? "\n(first 20 failures)\n" + summary : "")
+            )
+        }
+    }
+
+    func testCaseCountIsStable() throws {
+        // The vendored suite has 738 cases; a change means it was
+        // re-fetched and the expected-failure list must be reviewed.
+        XCTAssertEqual(CTS.all.count, 738)
+    }
+}
