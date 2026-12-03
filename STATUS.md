@@ -15,7 +15,7 @@
 
 ## Needs the Maintainer
 
-- Move to BITS-Freeware (the project is complete at v0.1.0).
+- Nothing.
 
 ## Log
 
@@ -34,3 +34,4 @@
 - 2026-12-03: M7 Foundation helpers + benchmark: Foundation.swift (`Value(data:)` strict; `Value(json:)`/`Value(encodable:)` JSONSerialization bridge with `isValidJSONObject` pre-validation so unsupported types throw `FoundationError(.unsupportedType)` instead of raising an ObjC exception; `query.single(_:in:)` Decodable with `FoundationError(.resultCount)`). Benchmark product (10 queries, 10k runs, ~1 MiB doc) + `docs/PERF.md`; `check.sh` full mode runs it, `quick` mode skips it. 11 new tests. Local check green (161 tests). M7 done.
 - 2026-12-03: M7 CI fix: the full 10,000-iteration benchmark was too slow for CI (killed on the macos runner), so the benchmark takes an optional iteration count (default 10,000) and `check.sh` full mode runs a 100-iteration smoke test (docs/decisions/0002). Pushed (42d6c2b); CI green (1m31s).
 - 2026-12-03: M8: README API guide (every example verified by compiling and running against the real API), `CHANGELOG.md`, tag `v0.1.0` pushed at the green commit 42d6c2b. M8 done — swift-jsonpath is complete.
+- 2026-12-03: moved to BITS-Freeware/swift-jsonpath.
