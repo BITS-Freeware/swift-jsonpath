@@ -115,54 +115,29 @@ enum ConformanceRunner {
         }
     }
 
-    /// Converts a JSONSerialization `Any` into a `Value` directly, so the
-    /// comparison uses the same number semantics as the documents
-    /// themselves.
+    /// Converts a JSONSerialization `Any` into a `Value` by re-serializing
+    /// it to JSON and parsing it with the library's own strict reader.
+    ///
+    /// This is portable (no CoreFoundation) and guarantees the expected
+    /// values use exactly the same number semantics as the documents:
+    /// the reader stores I-JSON integers as `Int64` and everything else
+    /// as `Double`, so `1 == 1.0` and `1 != "1"` behave identically on
+    /// both sides of the comparison.
     private static func value(from any: Any) throws -> Value {
-        if let bool = any as? Bool {
-            return .bool(bool)
-        }
-        if let number = any as? NSNumber {
-            // Distinguish CFBoolean from NSNumber: JSONSerialization
-            // returns NSNumber for all numbers, but a top-level `true`
-            // or `false` is a CFBoolean.
-            if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                return .bool(number.boolValue)
+        // JSONSerialization only serializes top-level arrays and objects.
+        // Wrap a fragment (scalar) in an array, then unwrap it after
+        // parsing.
+        let isFragment = !(any is [Any]) && !(any is [String: Any])
+        let payload: Any = isFragment ? [any] : any
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [])
+        let parsed = try JSONReader().parse(data)
+        if isFragment {
+            guard case .array(let elements) = parsed, elements.count == 1 else {
+                throw QueryError.unexpected(position: -1, got: "expected a single value")
             }
-            let doubleValue = number.doubleValue
-            // I-JSON range (RFC 7493): -(2^53)+1 ... 2^53-1.
-            let ijsonMax = Int64(1 << 53) - 1
-            let ijsonMin = -ijsonMax
-            if doubleValue == doubleValue.rounded() &&
-                doubleValue >= Double(ijsonMin) &&
-                doubleValue <= Double(ijsonMax) {
-                return .number(Number(.int(Int64(doubleValue))))
-            }
-            return .number(Number(.double(doubleValue)))
+            return elements[0]
         }
-        if let string = any as? String {
-            return .string(string)
-        }
-        if let array = any as? [Any] {
-            var elements: [Value] = []
-            elements.reserveCapacity(array.count)
-            for element in array {
-                elements.append(try value(from: element))
-            }
-            return .array(elements)
-        }
-        if let object = any as? [String: Any] {
-            var members: [(String, Value)] = []
-            members.reserveCapacity(object.count)
-            for (key, v) in object {
-                members.append((key, try value(from: v)))
-            }
-            return .object(members)
-        }
-        if any is NSNull {
-            return .null
-        }
-        throw QueryError.unexpected(position: -1, got: "unsupported JSON type in expected result")
+        return parsed
     }
 }
 
