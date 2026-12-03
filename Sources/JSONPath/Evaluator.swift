@@ -1,29 +1,37 @@
 // Evaluation of a parsed query against a JSON document (RFC 9535).
 //
-// M3 implements child and descendant segments with name, wildcard, index
-// and slice selectors. Filters and function calls are not evaluated yet;
-// they throw `QueryError.notImplemented`.
+// Every result node carries the normalized path (section 2.7) of the
+// node it names. The traversal threads a `NormalizedPath` down through
+// each step so a result always knows its own location.
 
 import Foundation
 
-/// A single result node: a value and (later) its normalized path.
-/// M3 returns values only; paths arrive in M6.
+/// A single result node: a value and the normalized path of the node it
+/// names.
 public struct ResultNode {
+    /// The value at the result location.
     public let value: Value
-    init(value: Value) {
+    /// The normalized path of the result location.
+    public let path: NormalizedPath
+    init(value: Value, path: NormalizedPath) {
         self.value = value
+        self.path = path
     }
 }
 
 extension Query {
     /// Evaluates the query against `document` and returns the result
+    /// nodes in the order the query produces them. Each node carries its
+    /// normalized path and its value.
+    public func nodes(in document: Value) throws -> [(path: String, value: Value)] {
+        try evaluate(in: document).map { ($0.path.string, $0.value) }
+    }
+
+    /// Evaluates the query against `document` and returns the result
     /// nodes in the order the query produces them.
-    ///
-    /// - Throws: `QueryError.notImplemented` if the query contains a
-    ///   filter or function selector (M4/M5).
     public func evaluate(in document: Value) throws -> [ResultNode] {
         var nodes: [ResultNode] = []
-        try evaluateSegments(segments, on: document, root: document, into: &nodes)
+        try evaluateSegments(segments, on: document, root: document, path: .root, into: &nodes)
         return nodes
     }
 
@@ -37,40 +45,43 @@ extension Query {
     /// Evaluates a sequence of segments against a starting value,
     /// appending the resulting nodes to `out`. `root` is the document
     /// root, used to resolve absolute (`$`) queries inside filters.
+    /// `path` is the normalized path of `start`.
     func evaluateSegments(
         _ segments: [Segment],
         on start: Value,
         root: Value,
+        path: NormalizedPath,
         into out: inout [ResultNode]
     ) throws {
         guard !segments.isEmpty else {
             // The root `$` alone selects the whole document.
-            out.append(ResultNode(value: start))
+            out.append(ResultNode(value: start, path: path))
             return
         }
         let (head, tail) = (segments[0], Array(segments.dropFirst()))
-        let selected = try select(head, from: start, root: root)
-        for node in selected {
+        let selected = try select(head, from: start, root: root, path: path)
+        for (childPath, node) in selected {
             if tail.isEmpty {
-                out.append(ResultNode(value: node))
+                out.append(ResultNode(value: node, path: childPath))
             } else {
-                try evaluateSegments(tail, on: node, root: root, into: &out)
+                try evaluateSegments(tail, on: node, root: root, path: childPath, into: &out)
             }
         }
     }
 
     /// Applies one segment's selectors to a single value, returning the
-    /// selected values in order.
+    /// selected values with their normalized paths, in order.
     private func select(
         _ segment: Segment,
         from value: Value,
-        root: Value
-    ) throws -> [Value] {
+        root: Value,
+        path: NormalizedPath
+    ) throws -> [(NormalizedPath, Value)] {
         switch segment.kind {
         case .child:
-            return try selectChild(segment.selectors, from: value, root: root)
+            return try selectChild(segment.selectors, from: value, root: root, path: path)
         case .descendant:
-            return try selectDescendant(segment.selectors, from: value, root: root)
+            return try selectDescendant(segment.selectors, from: value, root: root, path: path)
         }
     }
 
@@ -81,11 +92,12 @@ extension Query {
     private func selectChild(
         _ selectors: [Selector],
         from value: Value,
-        root: Value
-    ) throws -> [Value] {
-        var result: [Value] = []
+        root: Value,
+        path: NormalizedPath
+    ) throws -> [(NormalizedPath, Value)] {
+        var result: [(NormalizedPath, Value)] = []
         for selector in selectors {
-            result.append(contentsOf: try selectOne(selector, from: value, root: root))
+            result.append(contentsOf: try selectOne(selector, from: value, root: root, path: path))
         }
         return result
     }
@@ -100,29 +112,36 @@ extension Query {
     private func selectDescendant(
         _ selectors: [Selector],
         from value: Value,
-        root: Value
-    ) throws -> [Value] {
-        var result: [Value] = []
+        root: Value,
+        path: NormalizedPath
+    ) throws -> [(NormalizedPath, Value)] {
+        var result: [(NormalizedPath, Value)] = []
         // Visit the current value first, then its descendants in
-        // document order (depth-first, members/elements in order).
-        try visit(value) { v in
-            result.append(contentsOf: try selectChild(selectors, from: v, root: root))
+        // document order (depth-first, members/elements in order),
+        // threading the path down so each visited value knows its
+        // location.
+        try visit(value, path: path) { v, vPath in
+            result.append(contentsOf: try selectChild(selectors, from: v, root: root, path: vPath))
         }
         return result
     }
 
     /// Depth-first traversal in document order, calling `body` on every
-    /// value including the root.
-    private func visit(_ value: Value, _ body: (Value) throws -> Void) rethrows {
-        try body(value)
+    /// value including the root, passing each value's normalized path.
+    private func visit(
+        _ value: Value,
+        path: NormalizedPath,
+        _ body: (Value, NormalizedPath) throws -> Void
+    ) rethrows {
+        try body(value, path)
         switch value {
         case .array(let elements):
-            for element in elements {
-                try visit(element, body)
+            for (i, element) in elements.enumerated() {
+                try visit(element, path: path.appending(.index(Int64(i))), body)
             }
         case .object(let members):
-            for (_, memberValue) in members {
-                try visit(memberValue, body)
+            for (key, memberValue) in members {
+                try visit(memberValue, path: path.appending(.member(key)), body)
             }
         default:
             break
@@ -131,23 +150,25 @@ extension Query {
 
     // MARK: - Single selector
 
-    /// Applies one selector to one value.
+    /// Applies one selector to one value, returning the selected values
+    /// with their normalized paths.
     private func selectOne(
         _ selector: Selector,
         from value: Value,
-        root: Value
-    ) throws -> [Value] {
+        root: Value,
+        path: NormalizedPath
+    ) throws -> [(NormalizedPath, Value)] {
         switch selector {
         case .name(let name):
-            return selectName(name, from: value)
+            return selectName(name, from: value, path: path)
         case .wildcard:
-            return selectWildcard(from: value)
+            return selectWildcard(from: value, path: path)
         case .index(let index):
-            return selectIndex(index, from: value)
+            return selectIndex(index, from: value, path: path)
         case .slice(let start, let end, let step):
-            return selectSlice(start, end, step, from: value)
+            return selectSlice(start, end, step, from: value, path: path)
         case .filter(let expr):
-            return try selectFilter(expr, from: value, root: root)
+            return try selectFilter(expr, from: value, root: root, path: path)
         }
     }
 
@@ -155,23 +176,30 @@ extension Query {
 
     /// A name selector selects the member of an object with that name.
     /// On a non-object it selects nothing.
-    private func selectName(_ name: String, from value: Value) -> [Value] {
+    private func selectName(
+        _ name: String,
+        from value: Value,
+        path: NormalizedPath
+    ) -> [(NormalizedPath, Value)] {
         guard case .object(let members) = value else { return [] }
         return members
             .filter { $0.0 == name }
-            .map(\.1)
+            .map { (path.appending(.member(name)), $0.1) }
     }
 
     // MARK: - Wildcard
 
     /// A wildcard selects every element of an array, or every member
     /// value of an object. On a scalar it selects nothing.
-    private func selectWildcard(from value: Value) -> [Value] {
+    private func selectWildcard(
+        from value: Value,
+        path: NormalizedPath
+    ) -> [(NormalizedPath, Value)] {
         switch value {
         case .array(let elements):
-            return elements
+            return elements.enumerated().map { (path.appending(.index(Int64($0.offset))), $0.element) }
         case .object(let members):
-            return members.map(\.1)
+            return members.map { (path.appending(.member($0.0)), $0.1) }
         default:
             return []
         }
@@ -181,8 +209,13 @@ extension Query {
 
     /// An index selector selects the element of an array at that index.
     /// Negative indexes count from the end. Out-of-range indexes select
-    /// nothing. On a non-array it selects nothing.
-    private func selectIndex(_ index: Int64, from value: Value) -> [Value] {
+    /// nothing. On a non-array it selects nothing. The result path uses
+    /// the resolved (non-negative) index.
+    private func selectIndex(
+        _ index: Int64,
+        from value: Value,
+        path: NormalizedPath
+    ) -> [(NormalizedPath, Value)] {
         guard case .array(let elements) = value else { return [] }
         let length = Int64(elements.count)
         let resolved: Int64
@@ -192,20 +225,21 @@ extension Query {
             resolved = index
         }
         guard resolved >= 0 && resolved < length else { return [] }
-        return [elements[Int(resolved)]]
+        return [(path.appending(.index(resolved)), elements[Int(resolved)])]
     }
 
     // MARK: - Slice
 
     /// A slice selector selects a range of an array using the normative
-    /// algorithm of RFC 9535 section 2.3.4.2.2. On a non-array it selects
-    /// nothing.
+    /// algorithm of RFC 9535 section 2.3.4.2.2. On a non-array it
+    /// selects nothing. Each result path uses the resolved element index.
     private func selectSlice(
         _ start: Int64?,
         _ end: Int64?,
         _ step: Int64?,
-        from value: Value
-    ) -> [Value] {
+        from value: Value,
+        path: NormalizedPath
+    ) -> [(NormalizedPath, Value)] {
         guard case .array(let elements) = value else { return [] }
         let length = Int64(elements.count)
         // An empty array has no elements to select.
@@ -221,7 +255,7 @@ extension Query {
         // Step 0 selects nothing.
         guard resolvedStep != 0 else { return [] }
 
-        var result: [Value] = []
+        var result: [(NormalizedPath, Value)] = []
         if resolvedStep > 0 {
             // Default start = 0, default end = length.
             var s = start ?? 0
@@ -236,7 +270,7 @@ extension Query {
             e = min(e, length)
             var i = s
             while i < e {
-                result.append(elements[Int(i)])
+                result.append((path.appending(.index(i)), elements[Int(i)]))
                 i += resolvedStep
             }
         } else {
@@ -255,7 +289,7 @@ extension Query {
             e = min(e, length - 1)
             var i = s
             while i > e {
-                result.append(elements[Int(i)])
+                result.append((path.appending(.index(i)), elements[Int(i)]))
                 i += resolvedStep
             }
         }

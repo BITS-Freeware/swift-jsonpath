@@ -11,21 +11,37 @@ struct FilterContext {
     let root: Value
     /// The node the filter is applied to (`@`).
     let current: Value
+    /// The normalized path of the node the filter is applied to.
+    let currentPath: NormalizedPath
 }
 
 extension Query {
     /// Applies a filter selector to a value, keeping the nodes for
-    /// which the filter expression is true.
+    /// which the filter expression is true. Each kept node carries the
+    /// normalized path of the element it selected.
     func selectFilter(
         _ expr: FilterExpr,
         from value: Value,
-        root: Value
-    ) throws -> [Value] {
+        root: Value,
+        path: NormalizedPath
+    ) throws -> [(NormalizedPath, Value)] {
         switch value {
         case .array(let elements):
-            return try elements.filter { try evalFilter(expr, in: FilterContext(root: root, current: $0)) }
+            var result: [(NormalizedPath, Value)] = []
+            for (i, element) in elements.enumerated() {
+                if try evalFilter(expr, in: FilterContext(root: root, current: element, currentPath: path.appending(.index(Int64(i))))) {
+                    result.append((path.appending(.index(Int64(i))), element))
+                }
+            }
+            return result
         case .object(let members):
-            return try members.map(\.1).filter { try evalFilter(expr, in: FilterContext(root: root, current: $0)) }
+            var result: [(NormalizedPath, Value)] = []
+            for (key, memberValue) in members {
+                if try evalFilter(expr, in: FilterContext(root: root, current: memberValue, currentPath: path.appending(.member(key)))) {
+                    result.append((path.appending(.member(key)), memberValue))
+                }
+            }
+            return result
         default:
             // A filter applied to a non-container selects nothing.
             return []
@@ -76,14 +92,17 @@ extension Query {
     /// nodelist.
     private func evalQuery(_ ref: QueryRef, in ctx: FilterContext) throws -> [Value] {
         let start: Value
+        let startPath: NormalizedPath
         switch ref.root {
         case .current:
             start = ctx.current
+            startPath = ctx.currentPath
         case .root:
             start = ctx.root
+            startPath = .root
         }
         var nodes: [ResultNode] = []
-        try evaluateSegments(ref.segments, on: start, root: ctx.root, into: &nodes)
+        try evaluateSegments(ref.segments, on: start, root: ctx.root, path: startPath, into: &nodes)
         return nodes.map(\.value)
     }
 

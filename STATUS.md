@@ -1,8 +1,8 @@
 # Status
 
-- **Current milestone:** M5 (Function extensions) — DONE
-- **Last done:** M5 runtime evaluation: the five functions length/count/match/search/value are evaluated at runtime. match/search use the I-Regexp (RFC 9485) translator (dot = any but CR/LF, anchored with absolute anchors, invalid pattern → LogicalFalse). All 738 compliance cases pass; the expected-failure list is empty. 15 new I-Regexp unit tests. Local check green (149 + 6 tests).
-- **Next step:** M6 (normalized paths) — read the M6 section of ROADMAP.md and implement it.
+- **Current milestone:** M6 (Normalized paths) — DONE
+- **Last done:** M6 normalized paths: NormalizedPath.swift (parse + render, RFC 9535 §2.3.4.3 escaping: only `'`, `\`, and control chars are escaped; `"` is literal). Evaluator returns each node's normalized path; the conformance harness now asserts `result_paths`/`results_paths` for every case that gives them. Added a 1,000-seed round-trip test (doc-driven random queries; 1,191 nodes) that looks each result's path back up in the document and checks the value matches. All 738 compliance cases pass with path assertions live. Local check green (150 + 6 tests).
+- **Next step:** M7 (final milestone) — read the M7 section of ROADMAP.md and implement it.
 - **Blocked on:** nothing.
 
 ## Notes
@@ -30,3 +30,4 @@
 - 2026-12-03: M4 filters: existence, comparisons (2.3.5.2.2), logical && || ! with precedence/parens, @ and $ queries, singular checks. Every pure-filter case passes; expected-failures pruned to 115 (all function). Local check green.
 - 2026-12-03: M5 parse-time well-typedness: FunctionWellTypedness.swift (signature table + validators), wired into test-expr and comparison contexts. 23 invalid function selectors rejected; expected-failures pruned 115→92. 12 new unit tests. Local check green (134 tests).
 - 2026-12-03: M5 runtime evaluation: IRegexp.swift (I-Regexp validator + NSRegularExpression translator, absolute anchors), evalFunction/evalFunctionArg in Evaluator+Filter.swift. All 738 compliance cases pass; expected-failure list emptied. 15 I-Regexp unit tests. Local check green (149 + 6 tests). M5 done.
+- 2026-12-03: M6 normalized paths: NormalizedPath.swift (parse + render, RFC 9535 §2.3.4.3 escaping — only `'`, `\`, control chars escaped; `"` literal). Evaluator returns each node's path; harness asserts `result_paths`/`results_paths`. 1,000-seed round-trip test (1,191 nodes). All 738 cases pass with path assertions live. Local check green (150 + 6 tests). M6 done.

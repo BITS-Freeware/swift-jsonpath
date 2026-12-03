@@ -12,6 +12,9 @@ struct CTSCase {
     /// The expected result lists: one list for `result`, several for
     /// `results`. Only present for valid selectors.
     let expected: [[Any]]?
+    /// The expected normalized-path lists, parallel to `expected`: one
+    /// list for `result_paths`, several for `results_paths`.
+    let expectedPaths: [[String]]?
 }
 
 /// Loads the vendored compliance test suite.
@@ -42,12 +45,21 @@ enum CTS {
             } else {
                 expected = nil
             }
+            let expectedPaths: [[String]]?
+            if let resultPaths = t["result_paths"] as? [String] {
+                expectedPaths = [resultPaths]
+            } else if let resultsPaths = t["results_paths"] as? [[String]] {
+                expectedPaths = resultsPaths
+            } else {
+                expectedPaths = nil
+            }
             return CTSCase(
                 name: t["name"] as? String ?? "<missing name>",
                 selector: t["selector"] as? String ?? "",
                 invalid: t["invalid_selector"] as? Bool ?? false,
                 document: t["document"],
-                expected: expected
+                expected: expected,
+                expectedPaths: expectedPaths
             )
         }
     }
@@ -87,25 +99,37 @@ enum ConformanceRunner {
                 )
             }
             let docValue = try value(from: document)
-            let result = try query.values(in: docValue)
+            let nodes = try query.nodes(in: docValue)
+            let result = nodes.map(\.value)
+            let paths = nodes.map(\.path)
             guard let expected = testCase.expected else {
                 return Failure(
                     name: testCase.name,
                     reason: "valid case has no expected result"
                 )
             }
-            let matched = expected.contains { list in
+            let expectedPaths = testCase.expectedPaths
+            let matched = expected.indices.contains { i in
+                let list = expected[i]
                 guard list.count == result.count else { return false }
-                return zip(list, result).allSatisfy { any, v in
+                let valuesMatch = zip(list, result).allSatisfy { any, v in
                     (try? Self.value(from: any)) == v
                 }
+                guard valuesMatch else { return false }
+                // If the case gives normalized paths, the matching
+                // alternative must also match them.
+                if let ep = expectedPaths {
+                    guard ep.indices.contains(i) else { return false }
+                    return ep[i] == paths
+                }
+                return true
             }
             if matched {
                 return nil
             }
             return Failure(
                 name: testCase.name,
-                reason: "result \(result) does not match expected \(expected)"
+                reason: "result \(result) paths \(paths) does not match expected \(expected)"
             )
         } catch {
             if testCase.invalid {
