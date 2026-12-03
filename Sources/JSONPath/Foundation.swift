@@ -1,0 +1,202 @@
+// Foundation bridges: build a `Value` from `Data`, from
+// `JSONSerialization` objects and from `Encodable` types, and decode a
+// single result into a `Decodable` type.
+//
+// The strict `JSONReader` remains the exact path; these helpers are
+// conveniences for code that already has Foundation objects.
+
+import Foundation
+
+// MARK: - Value from Data
+
+extension Value {
+    /// Parses `data` as strict JSON (RFC 8259) into a `Value`.
+    ///
+    /// This is the same reader the library uses everywhere else:
+    /// duplicate member names are rejected and numbers keep their exact
+    /// value.
+    public init(data: Data) throws {
+        self = try JSONReader().parse(data)
+    }
+}
+
+// MARK: - Value from JSONSerialization objects
+
+extension Value {
+    /// Builds a `Value` from a JSON object produced by
+    /// `JSONSerialization.jsonObject(with:)`.
+    ///
+    /// The input is serialized back to JSON text with
+    /// `JSONSerialization` and parsed with the strict reader, so the
+    /// result is identical to reading the original JSON document
+    /// directly. This sidesteps the `NSNumber`/`Bool` bridging
+    /// ambiguity (an integer `NSNumber` also bridges to `Bool` on Apple
+    /// platforms).
+    ///
+    /// Accepted inputs are the same shapes `JSONSerialization` produces:
+    /// `NSNull`, `Bool`, `String`, `NSNumber`, arrays and dictionaries
+    /// with string keys. Anything else throws `FoundationError`.
+    ///
+    /// Two caveats inherited from `JSONSerialization`:
+    /// - Numbers are carried at `Double` precision. An integer that is
+    ///   exactly representable as a `Double` and fits in `Int64` is
+    ///   stored as `.int`; everything else as `.double`. A JSON `1.0`
+    ///   therefore becomes `.int(1)`, which compares equal to it
+    ///   (RFC 9535 compares numbers by value).
+    /// - Dictionary member order is unspecified, so object members are
+    ///   stored sorted by key.
+    public init(json: Any) throws {
+        self = try Value.fromJSON(json)
+    }
+
+    private static func fromJSON(_ any: Any) throws -> Value {
+        // `JSONSerialization.data(withJSONObject:)` raises an ObjC
+        // exception (not a Swift error) for unsupported types such as
+        // `NSDate`, so validate first and throw a proper error. The
+        // value is wrapped in a one-element array because
+        // `isValidJSONObject` only accepts top-level arrays and
+        // dictionaries, not bare scalars.
+        let wrapped: [Any] = [any]
+        guard JSONSerialization.isValidJSONObject(wrapped) else {
+            throw FoundationError(.unsupportedType)
+        }
+        let data = try JSONSerialization.data(withJSONObject: wrapped)
+        let array = try JSONReader().parse(data)
+        guard case .array(let elements) = array, elements.count == 1 else {
+            throw FoundationError(.unsupportedType)
+        }
+        return elements[0]
+    }
+}
+
+/// An error from the Foundation bridges.
+public struct FoundationError: Error, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// A `JSONSerialization` object that is not a JSON value
+        /// (for example an `NSDate` or a class instance).
+        case unsupportedType
+        /// The query did not select exactly one node.
+        case resultCount(expected: Int, got: Int)
+    }
+
+    public let kind: Kind
+
+    public init(_ kind: Kind) {
+        self.kind = kind
+    }
+}
+
+// MARK: - Value from Encodable
+
+extension Value {
+    /// Encodes `encodable` with `JSONEncoder` and parses the result with
+    /// the strict reader.
+    public init<T: Encodable>(encodable: T) throws {
+        let data = try JSONEncoder().encode(encodable)
+        self = try Value(data: data)
+    }
+}
+
+// MARK: - Single result into Decodable
+
+extension Query {
+    /// Evaluates the query, requires exactly one result node, serializes
+    /// its value to JSON and decodes it into `T`.
+    ///
+    /// Throws `FoundationError.resultCount` when the query selects zero
+    /// or more than one node.
+    public func single<T: Decodable>(
+        _ type: T.Type,
+        in document: Value
+    ) throws -> T {
+        let nodes = try evaluate(in: document)
+        guard nodes.count == 1 else {
+            throw FoundationError(.resultCount(expected: 1, got: nodes.count))
+        }
+        let data = JSONSerializer().data(for: nodes[0].value)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+// MARK: - Minimal JSON writer
+
+/// Writes a `Value` back out as compact JSON text.
+public struct JSONSerializer: Sendable {
+    public init() {}
+
+    public func data(for value: Value) -> Data {
+        var out = ""
+        write(value, into: &out)
+        return Data(out.utf8)
+    }
+
+    private func write(_ value: Value, into out: inout String) {
+        switch value {
+        case .null:
+            out += "null"
+        case .bool(let b):
+            out += b ? "true" : "false"
+        case .number(let n):
+            writeNumber(n, into: &out)
+        case .string(let s):
+            writeString(s, into: &out)
+        case .array(let elements):
+            out += "["
+            for (i, element) in elements.enumerated() {
+                if i > 0 { out += "," }
+                write(element, into: &out)
+            }
+            out += "]"
+        case .object(let members):
+            out += "{"
+            for (i, member) in members.enumerated() {
+                if i > 0 { out += "," }
+                writeString(member.0, into: &out)
+                out += ":"
+                write(member.1, into: &out)
+            }
+            out += "}"
+        }
+    }
+
+    private func writeNumber(_ number: Number, into out: inout String) {
+        switch number.storage {
+        case .int(let i):
+            out += String(i)
+        case .double(let d):
+            if d.isNaN || d.isInfinite {
+                // Not representable in JSON; write null rather than
+                // crashing. Such values cannot come from the strict
+                // reader, only from a `JSONSerialization` bridge.
+                out += "null"
+            } else if d == d.rounded(), abs(d) < 1e15 {
+                // Render integral doubles without a fractional part.
+                out += String(Int64(d))
+            } else {
+                out += String(d)
+            }
+        }
+    }
+
+    private func writeString(_ string: String, into out: inout String) {
+        out += "\""
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\r": out += "\\r"
+            case "\t": out += "\\t"
+            case "\u{08}": out += "\\b"
+            case "\u{0C}": out += "\\f"
+            default:
+                if scalar.value < 0x20 {
+                    out += String(format: "\\u%04x", scalar.value)
+                } else {
+                    out.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        out += "\""
+    }
+}

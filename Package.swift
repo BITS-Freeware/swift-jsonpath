@@ -10,11 +10,17 @@ let package = Package(
     ],
     products: [
         .library(name: "JSONPath", targets: ["JSONPath"]),
+        .executable(name: "jsonpath-benchmark", targets: ["Benchmark"]),
     ],
     targets: [
         .target(
             name: "JSONPath",
             path: "Sources/JSONPath"
+        ),
+        .executableTarget(
+            name: "Benchmark",
+            dependencies: ["JSONPath"],
+            path: "Sources/Benchmark"
         ),
         .testTarget(
             name: "JSONPathTests",
