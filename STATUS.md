@@ -1,13 +1,13 @@
 # Status
 
-- **Current milestone:** M5 (Function extensions)
-- **Last done:** M5 parse-time well-typedness (RFC 9535 §2.4.3): the five functions length/count/match/search/value are now checked at parse time for wrong arity, wrong argument type, and wrong result context. 23 invalid function selectors are rejected; expected-failures pruned from 115 to 92. Local check green (134 tests).
-- **Next step:** M5 evaluation — implement the five functions at runtime: length (string/array/object), count (node-list size), match/search (I-Regexp RFC 9485, anchored, dot = any but CR/LF, invalid pattern → LogicalFalse), value (first node of a singular query). The 92 remaining expected-failures are all function evaluation cases.
+- **Current milestone:** M5 (Function extensions) — DONE
+- **Last done:** M5 runtime evaluation: the five functions length/count/match/search/value are evaluated at runtime. match/search use the I-Regexp (RFC 9485) translator (dot = any but CR/LF, anchored with absolute anchors, invalid pattern → LogicalFalse). All 738 compliance cases pass; the expected-failure list is empty. 15 new I-Regexp unit tests. Local check green (149 + 6 tests).
+- **Next step:** M6 (normalized paths) — read the M6 section of ROADMAP.md and implement it.
 - **Blocked on:** nothing.
 
 ## Notes
 
-- Expected-failures list is now 92 names, all function *evaluation* cases (M5 work). Every pure-filter, non-function, and invalid-function suite case passes.
+- The compliance suite passes all 738 cases; the expected-failure list is empty.
 - Parser split across QueryParser.swift (+Filter, +Function) to keep each file under 400 lines.
 - Fixed two parser bugs found while reconciling tests with the CTS: slice starts now validated against the I-JSON range, and filter-query references preserve descendant segments so `@..a` is rejected as non-singular.
 - The CTS `result` field is a flat list of expected values (each element may itself be an array); `results` holds alternative lists. The harness reads `result` as `[Any]` and wraps it as one alternative.
@@ -29,3 +29,4 @@
 - 2026-12-02: M3 evaluator: name/wildcard/index/slice for child+descendant segments, normative slice algorithm; harness reads flat `result`; expected-failures pruned to 323 (all filter/function). Local check green (87 + 5 tests).
 - 2026-12-03: M4 filters: existence, comparisons (2.3.5.2.2), logical && || ! with precedence/parens, @ and $ queries, singular checks. Every pure-filter case passes; expected-failures pruned to 115 (all function). Local check green.
 - 2026-12-03: M5 parse-time well-typedness: FunctionWellTypedness.swift (signature table + validators), wired into test-expr and comparison contexts. 23 invalid function selectors rejected; expected-failures pruned 115→92. 12 new unit tests. Local check green (134 tests).
+- 2026-12-03: M5 runtime evaluation: IRegexp.swift (I-Regexp validator + NSRegularExpression translator, absolute anchors), evalFunction/evalFunctionArg in Evaluator+Filter.swift. All 738 compliance cases pass; expected-failure list emptied. 15 I-Regexp unit tests. Local check green (149 + 6 tests). M5 done.
