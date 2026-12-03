@@ -14,5 +14,8 @@ swift build
 swift test
 
 if [ "$mode" = "full" ]; then
-    swift run -c release jsonpath-benchmark
+    # The full 10,000-iteration measurement is too slow for CI, so the check
+    # runs a fast smoke test (100 iterations). Run the binary directly with no
+    # argument for the full measurement recorded in docs/PERF.md.
+    swift run -c release jsonpath-benchmark 100
 fi

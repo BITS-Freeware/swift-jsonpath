@@ -79,11 +79,19 @@ let benchmarkQueries: [(name: String, source: String)] = [
 
 // MARK: - Run
 
+/// The iteration count, overridable from the command line so CI can run a
+/// fast smoke test. Defaults to the full 10,000-iteration measurement.
+func iterationCount() -> Int {
+    let args = CommandLine.arguments
+    guard args.count > 1, let n = Int32(args[1]), n > 0 else { return 10_000 }
+    return Int(n)
+}
+
 do {
     let document = makeDocument(targetBytes: 1_000_000)
     let serialized = JSONSerializer().data(for: document)
     let sizeKB = serialized.count / 1024
-    let iterations = 10_000
+    let iterations = iterationCount()
 
     print("Document: \(sizeKB) KiB, \(iterations) iterations per query")
     print("| Query | Time (ms) | Results |")
