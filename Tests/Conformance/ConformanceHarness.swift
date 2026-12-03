@@ -33,9 +33,11 @@ enum CTS {
         }
         return tests.map { t in
             let expected: [[Any]]?
-            if let result = t["result"] as? [[Any]] {
+            if let result = t["result"] as? [Any] {
+                // `result` is a single flat list of expected values.
                 expected = [result]
             } else if let results = t["results"] as? [[Any]] {
+                // `results` is a list of alternative result lists.
                 expected = results
             } else {
                 expected = nil
@@ -70,18 +72,40 @@ enum ConformanceRunner {
 
     static func run(_ testCase: CTSCase) -> Failure? {
         do {
-            _ = try Query(testCase.selector)
+            let query = try Query(testCase.selector)
             if testCase.invalid {
                 return Failure(
                     name: testCase.name,
                     reason: "selector is invalid but parsing succeeded"
                 )
             }
-            // Evaluation is not implemented until M3; every valid case
-            // fails here until then.
+            // M3: evaluate and compare against the expected result list.
+            guard let document = testCase.document else {
+                return Failure(
+                    name: testCase.name,
+                    reason: "valid case has no document"
+                )
+            }
+            let docValue = try value(from: document)
+            let result = try query.values(in: docValue)
+            guard let expected = testCase.expected else {
+                return Failure(
+                    name: testCase.name,
+                    reason: "valid case has no expected result"
+                )
+            }
+            let matched = expected.contains { list in
+                guard list.count == result.count else { return false }
+                return zip(list, result).allSatisfy { any, v in
+                    (try? Self.value(from: any)) == v
+                }
+            }
+            if matched {
+                return nil
+            }
             return Failure(
                 name: testCase.name,
-                reason: "evaluation not implemented"
+                reason: "result \(result) does not match expected \(expected)"
             )
         } catch {
             if testCase.invalid {
@@ -89,6 +113,56 @@ enum ConformanceRunner {
             }
             return Failure(name: testCase.name, reason: String(describing: error))
         }
+    }
+
+    /// Converts a JSONSerialization `Any` into a `Value` directly, so the
+    /// comparison uses the same number semantics as the documents
+    /// themselves.
+    private static func value(from any: Any) throws -> Value {
+        if let bool = any as? Bool {
+            return .bool(bool)
+        }
+        if let number = any as? NSNumber {
+            // Distinguish CFBoolean from NSNumber: JSONSerialization
+            // returns NSNumber for all numbers, but a top-level `true`
+            // or `false` is a CFBoolean.
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .bool(number.boolValue)
+            }
+            let doubleValue = number.doubleValue
+            // I-JSON range (RFC 7493): -(2^53)+1 ... 2^53-1.
+            let ijsonMax = Int64(1 << 53) - 1
+            let ijsonMin = -ijsonMax
+            if doubleValue == doubleValue.rounded() &&
+                doubleValue >= Double(ijsonMin) &&
+                doubleValue <= Double(ijsonMax) {
+                return .number(Number(.int(Int64(doubleValue))))
+            }
+            return .number(Number(.double(doubleValue)))
+        }
+        if let string = any as? String {
+            return .string(string)
+        }
+        if let array = any as? [Any] {
+            var elements: [Value] = []
+            elements.reserveCapacity(array.count)
+            for element in array {
+                elements.append(try value(from: element))
+            }
+            return .array(elements)
+        }
+        if let object = any as? [String: Any] {
+            var members: [(String, Value)] = []
+            members.reserveCapacity(object.count)
+            for (key, v) in object {
+                members.append((key, try value(from: v)))
+            }
+            return .object(members)
+        }
+        if any is NSNull {
+            return .null
+        }
+        throw QueryError.unexpected(position: -1, got: "unsupported JSON type in expected result")
     }
 }
 
