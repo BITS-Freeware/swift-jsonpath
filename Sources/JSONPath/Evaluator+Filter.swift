@@ -47,8 +47,14 @@ extension Query {
             return compare(op, l, r)
         case .exists(let ref):
             return try evalQuery(ref, in: ctx).isEmpty == false
-        case .function:
-            throw QueryError.notImplemented
+        case .function(let call):
+            // Only boolean functions (match, search) reach a test-expr
+            // position; parse-time well-typedness rejects the rest.
+            let nodes = try evalFunction(call, in: ctx)
+            guard nodes.count == 1, case .bool(let b) = nodes[0] else {
+                return false
+            }
+            return b
         }
     }
 
@@ -59,8 +65,10 @@ extension Query {
             return [value(from: lit)]
         case .query(let ref):
             return try evalQuery(ref, in: ctx)
-        case .function:
-            throw QueryError.notImplemented
+        case .function(let call):
+            // Only count, length and value reach a comparison-operand
+            // position; parse-time well-typedness rejects match/search.
+            return try evalFunction(call, in: ctx)
         }
     }
 
@@ -77,6 +85,72 @@ extension Query {
         var nodes: [ResultNode] = []
         try evaluateSegments(ref.segments, on: start, root: ctx.root, into: &nodes)
         return nodes.map(\.value)
+    }
+
+    // MARK: - Function evaluation (RFC 9535 2.4)
+
+    /// Evaluates a function call to a nodelist.
+    ///
+    /// `count`, `length` and `value` produce a numeric or value nodelist
+    /// for use as a comparison operand; `match` and `search` produce a
+    /// single Boolean for use as a test expression. An operand that
+    /// resolves to an empty nodelist, or to a value of the wrong type,
+    /// yields an empty result so that any comparison is false.
+    private func evalFunction(_ call: FunctionCall, in ctx: FilterContext) throws -> [Value] {
+        switch FunctionName(rawValue: call.name) {
+        case .count:
+            let nodes = try evalFunctionArg(call.arguments[0], in: ctx)
+            return [.number(Number(.int(Int64(nodes.count))))]
+        case .length:
+            let nodes = try evalFunctionArg(call.arguments[0], in: ctx)
+            guard nodes.count == 1 else { return [] }
+            switch nodes[0] {
+            case .string(let s):
+                return [.number(Number(.int(Int64(s.unicodeScalars.count))))]
+            case .array(let a):
+                return [.number(Number(.int(Int64(a.count))))]
+            default:
+                return []
+            }
+        case .value:
+            let nodes = try evalFunctionArg(call.arguments[0], in: ctx)
+            guard nodes.count == 1 else { return [] }
+            return [nodes[0]]
+        case .match, .search:
+            let arg1 = try evalFunctionArg(call.arguments[0], in: ctx)
+            guard arg1.count == 1, case .string(let s) = arg1[0] else {
+                return [.bool(false)]
+            }
+            let arg2 = try evalFunctionArg(call.arguments[1], in: ctx)
+            guard arg2.count == 1, case .string(let pattern) = arg2[0] else {
+                return [.bool(false)]
+            }
+            let result = call.name == "match"
+                ? IRegexp.fullMatch(s, pattern: pattern)
+                : IRegexp.search(s, pattern: pattern)
+            return [.bool(result)]
+        case nil:
+            return []
+        }
+    }
+
+    /// Evaluates a function argument to a nodelist.
+    private func evalFunctionArg(_ arg: FunctionArgument, in ctx: FilterContext) throws -> [Value] {
+        switch arg {
+        case .literal(let lit):
+            return [value(from: lit)]
+        case .query(let ref):
+            return try evalQuery(ref, in: ctx)
+        case .logical(let expr):
+            if case .exists(let ref) = expr {
+                return try evalQuery(ref, in: ctx)
+            }
+            // A non-existence logical expression evaluates to a Boolean.
+            let b = try evalFilter(expr, in: ctx)
+            return [.bool(b)]
+        case .function(let call):
+            return try evalFunction(call, in: ctx)
+        }
     }
 
     /// A JSON literal as a value.
