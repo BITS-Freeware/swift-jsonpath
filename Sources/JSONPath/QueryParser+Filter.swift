@@ -89,6 +89,7 @@ extension QueryParser {
         if case .query(let q) = left {
             expr = .exists(q)
         } else if case .function(let f) = left {
+            try validateFunctionInTestExpr(f)
             expr = .function(f)
         } else {
             throw QueryError.invalidFilter(position: savePos)
@@ -311,8 +312,8 @@ extension QueryParser {
             break
         case .query(let q):
             try validateSingularQuery(q)
-        case .function:
-            break
+        case .function(let f):
+            try validateFunctionInComparison(f)
         }
     }
 
