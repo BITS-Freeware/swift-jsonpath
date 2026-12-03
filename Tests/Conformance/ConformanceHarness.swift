@@ -109,11 +109,11 @@ final class ConformanceTests: XCTestCase {
             problems.append("stale expected-failure entries:\n  " + stale.joined(separator: "\n  "))
         }
         if !problems.isEmpty {
-            let summary = failures.prefix(20).map(\.description).joined(separator: "\n")
+            let summary = failures.prefix(999).map(\.description).joined(separator: "\n")
             XCTFail(
                 "conformance mismatch (\(failures.count) failing of \(CTS.all.count)):\n"
                 + problems.joined(separator: "\n")
-                + (failures.count > 20 ? "\n(first 20 failures)\n" + summary : "")
+                + (failures.count > 999 ? "\n(first 20 failures)\n" + summary : "")
             )
         }
     }

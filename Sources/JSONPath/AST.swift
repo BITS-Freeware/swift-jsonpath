@@ -1,0 +1,147 @@
+// The abstract syntax tree of a JSONPath query (RFC 9535).
+//
+// A query is a root identifier followed by a sequence of segments.
+// Each segment is either a child segment or a descendant segment, and
+// each carries one or more selectors. Selectors are parsed but not
+// evaluated until M3 and later.
+
+/// A parsed JSONPath query.
+public struct Query {
+    /// The original source text.
+    public let source: String
+    /// The parsed segments, in order.
+    public let segments: [Segment]
+
+    init(source: String, segments: [Segment]) {
+        self.source = source
+        self.segments = segments
+    }
+
+    /// Parses `source` into a query.
+    ///
+    /// - Throws: `QueryError` if the source is not a valid query.
+    public init(_ source: String) throws {
+        var parser = QueryParser(source)
+        self = try parser.parse()
+    }
+}
+
+/// One segment: a child (`.` / `[...]`) or descendant (`..`) segment.
+public struct Segment {
+    public enum Kind {
+        case child
+        case descendant
+    }
+
+    public let kind: Kind
+    /// The selectors in this segment, in order.
+    public let selectors: [Selector]
+}
+
+/// A single selector.
+public indirect enum Selector {
+    /// A name selector: a string literal (or bare-name shorthand).
+    case name(String)
+    /// The wildcard selector `*`.
+    case wildcard
+    /// An index selector: an integer in the I-JSON range.
+    case index(Int64)
+    /// A slice selector `start:end:step`; each part optional.
+    case slice(start: Int64?, end: Int64?, step: Int64?)
+    /// A filter selector `?<expr>`.
+    case filter(FilterExpr)
+}
+
+/// A filter expression (the logical expression inside `[? ... ]`).
+public indirect enum FilterExpr {
+    /// A logical NOT applied to a sub-expression.
+    case not(FilterExpr)
+    /// A logical AND of two sub-expressions.
+    case and(FilterExpr, FilterExpr)
+    /// A logical OR of two sub-expressions.
+    case or(FilterExpr, FilterExpr)
+    /// A comparison `left op right`.
+    case comparison(ComparisonOp, Comparable, Comparable)
+    /// An existence test: a filter query (relative or absolute).
+    case exists(QueryRef)
+    /// A function call (a function expression).
+    case function(FunctionCall)
+}
+
+/// A comparison operator.
+public enum ComparisonOp: Equatable {
+    case equal, notEqual, less, lessEqual, greater, greaterEqual
+}
+
+/// The two sides of a comparison.
+public indirect enum Comparable {
+    /// A JSON literal.
+    case literal(Literal)
+    /// A singular query (relative or absolute).
+    case query(QueryRef)
+    /// A function expression.
+    case function(FunctionCall)
+}
+
+/// A JSON literal usable in a filter.
+public enum Literal: Equatable {
+    case number(Number)
+    case string(String)
+    case bool(Bool)
+    case null
+}
+
+/// A query reference inside a filter: relative (`@`) or absolute (`$`).
+public struct QueryRef {
+    public enum Root {
+        case current   // @
+        case root      // $
+    }
+
+    public let root: Root
+    /// The segments of the referenced query, reusing the main query's
+    /// segment model so descendant (`..`) segments are preserved.
+    public let segments: [Segment]
+}
+
+/// A function call: `name(args)`.
+public struct FunctionCall {
+    public let name: String
+    /// The arguments, in order.
+    public let arguments: [FunctionArgument]
+}
+
+/// A function argument: a literal, a query, a logical expression, or
+/// a nested function call.
+public indirect enum FunctionArgument {
+    case literal(Literal)
+    case query(QueryRef)
+    case logical(FilterExpr)
+    case function(FunctionCall)
+}
+
+/// Errors thrown while parsing a query.
+public enum QueryError: Error, Equatable {
+    /// The source is empty.
+    case emptyQuery
+    /// The source does not start with the root identifier `$`.
+    case missingRoot
+    /// An unexpected character or token at `position` (0-based).
+    case unexpected(position: Int, got: String)
+    /// An unterminated string literal starting at `position`.
+    case unterminatedString(position: Int)
+    /// An invalid escape sequence at `position`.
+    case invalidEscape(position: Int)
+    /// An invalid `\u` escape at `position`.
+    case invalidUnicodeEscape(position: Int)
+    /// An index or slice value outside the I-JSON range at `position`.
+    case outOfRange(position: Int)
+    /// A number literal that is not a valid JSON number at `position`.
+    case invalidNumber(position: Int)
+    /// A filter expression that is not a valid logical expression.
+    case invalidFilter(position: Int)
+    /// A comparison operand that is not a singular query at `position`.
+    case nonSingular(position: Int)
+    /// A feature that is not implemented yet.
+    case notImplemented
+}
