@@ -84,11 +84,40 @@ public indirect enum Comparable {
 }
 
 /// A JSON literal usable in a filter.
-public enum Literal: Equatable {
+public enum Literal {
     case number(Number)
     case string(String)
     case bool(Bool)
     case null
+    case array([Literal])
+    case object([(String, Literal)])
+}
+
+extension Literal: Equatable {
+    public static func == (lhs: Literal, rhs: Literal) -> Bool {
+        switch (lhs, rhs) {
+        case (.number(let a), .number(let b)):
+            return a == b
+        case (.string(let a), .string(let b)):
+            return a == b
+        case (.bool(let a), .bool(let b)):
+            return a == b
+        case (.null, .null):
+            return true
+        case (.array(let a), .array(let b)):
+            guard a.count == b.count else { return false }
+            for (x, y) in zip(a, b) where x != y { return false }
+            return true
+        case (.object(let a), .object(let b)):
+            // RFC 9535 2.3.5.2.2: objects are equal when they have
+            // the same members in the same order.
+            guard a.count == b.count else { return false }
+            for (x, y) in zip(a, b) where x.0 != y.0 || x.1 != y.1 { return false }
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 /// A query reference inside a filter: relative (`@`) or absolute (`$`).

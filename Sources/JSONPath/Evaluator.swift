@@ -23,7 +23,7 @@ extension Query {
     ///   filter or function selector (M4/M5).
     public func evaluate(in document: Value) throws -> [ResultNode] {
         var nodes: [ResultNode] = []
-        try evaluateSegments(segments, on: document, into: &nodes)
+        try evaluateSegments(segments, on: document, root: document, into: &nodes)
         return nodes
     }
 
@@ -35,10 +35,12 @@ extension Query {
     // MARK: - Segment evaluation
 
     /// Evaluates a sequence of segments against a starting value,
-    /// appending the resulting nodes to `out`.
-    private func evaluateSegments(
+    /// appending the resulting nodes to `out`. `root` is the document
+    /// root, used to resolve absolute (`$`) queries inside filters.
+    func evaluateSegments(
         _ segments: [Segment],
         on start: Value,
+        root: Value,
         into out: inout [ResultNode]
     ) throws {
         guard !segments.isEmpty else {
@@ -47,24 +49,28 @@ extension Query {
             return
         }
         let (head, tail) = (segments[0], Array(segments.dropFirst()))
-        let selected = try select(head, from: start)
+        let selected = try select(head, from: start, root: root)
         for node in selected {
             if tail.isEmpty {
                 out.append(ResultNode(value: node))
             } else {
-                try evaluateSegments(tail, on: node, into: &out)
+                try evaluateSegments(tail, on: node, root: root, into: &out)
             }
         }
     }
 
     /// Applies one segment's selectors to a single value, returning the
     /// selected values in order.
-    private func select(_ segment: Segment, from value: Value) throws -> [Value] {
+    private func select(
+        _ segment: Segment,
+        from value: Value,
+        root: Value
+    ) throws -> [Value] {
         switch segment.kind {
         case .child:
-            return try selectChild(segment.selectors, from: value)
+            return try selectChild(segment.selectors, from: value, root: root)
         case .descendant:
-            return try selectDescendant(segment.selectors, from: value)
+            return try selectDescendant(segment.selectors, from: value, root: root)
         }
     }
 
@@ -74,11 +80,12 @@ extension Query {
     /// concatenates the results in selector order.
     private func selectChild(
         _ selectors: [Selector],
-        from value: Value
+        from value: Value,
+        root: Value
     ) throws -> [Value] {
         var result: [Value] = []
         for selector in selectors {
-            result.append(contentsOf: try selectOne(selector, from: value))
+            result.append(contentsOf: try selectOne(selector, from: value, root: root))
         }
         return result
     }
@@ -92,13 +99,14 @@ extension Query {
     /// to).
     private func selectDescendant(
         _ selectors: [Selector],
-        from value: Value
+        from value: Value,
+        root: Value
     ) throws -> [Value] {
         var result: [Value] = []
         // Visit the current value first, then its descendants in
         // document order (depth-first, members/elements in order).
         try visit(value) { v in
-            result.append(contentsOf: try selectChild(selectors, from: v))
+            result.append(contentsOf: try selectChild(selectors, from: v, root: root))
         }
         return result
     }
@@ -126,7 +134,8 @@ extension Query {
     /// Applies one selector to one value.
     private func selectOne(
         _ selector: Selector,
-        from value: Value
+        from value: Value,
+        root: Value
     ) throws -> [Value] {
         switch selector {
         case .name(let name):
@@ -137,8 +146,8 @@ extension Query {
             return selectIndex(index, from: value)
         case .slice(let start, let end, let step):
             return selectSlice(start, end, step, from: value)
-        case .filter:
-            throw QueryError.notImplemented
+        case .filter(let expr):
+            return try selectFilter(expr, from: value, root: root)
         }
     }
 
