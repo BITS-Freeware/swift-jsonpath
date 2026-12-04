@@ -8,7 +8,7 @@ import Foundation
 
 /// A single result node: a value and the normalized path of the node it
 /// names.
-public struct ResultNode {
+public struct ResultNode: Sendable {
     /// The value at the result location.
     public let value: Value
     /// The normalized path of the result location.
