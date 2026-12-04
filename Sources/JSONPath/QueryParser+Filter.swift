@@ -9,33 +9,44 @@ extension QueryParser {
     }
 
     mutating func parseLogicalOr() throws -> FilterExpr {
-        var left = try parseLogicalAnd()
+        var operands = [try parseLogicalAnd()]
         while true {
             skipWhitespace()
             if pos + 1 < chars.count && chars[pos] == "|" && chars[pos + 1] == "|" {
                 pos += 2
-                let right = try parseLogicalAnd()
-                left = .or(left, right)
+                operands.append(try parseLogicalAnd())
             } else {
                 break
             }
         }
-        return left
+        return Self.balanced(operands[...], FilterExpr.or)
     }
 
     mutating func parseLogicalAnd() throws -> FilterExpr {
-        var left = try parseBasicExpr()
+        var operands = [try parseBasicExpr()]
         while true {
             skipWhitespace()
             if pos + 1 < chars.count && chars[pos] == "&" && chars[pos + 1] == "&" {
                 pos += 2
-                let right = try parseBasicExpr()
-                left = .and(left, right)
+                operands.append(try parseBasicExpr())
             } else {
                 break
             }
         }
-        return left
+        return Self.balanced(operands[...], FilterExpr.and)
+    }
+
+    /// Joins `a || b || c ...` (or `&&`) into a balanced tree. Both
+    /// operators are associative and side-effect free, so the shape does
+    /// not change the result, but a left-leaning tree of a long chain was
+    /// as deep as the chain and overflowed the stack when evaluated.
+    static func balanced(
+        _ items: ArraySlice<FilterExpr>,
+        _ join: (FilterExpr, FilterExpr) -> FilterExpr
+    ) -> FilterExpr {
+        if items.count == 1 { return items[items.startIndex] }
+        let mid = items.startIndex + items.count / 2
+        return join(balanced(items[..<mid], join), balanced(items[mid...], join))
     }
 
     /// Parse a basic expression: paren-expr, comparison-expr, or test-expr.

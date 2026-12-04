@@ -68,6 +68,29 @@ final class HostileInputTests: XCTestCase {
         XCTAssertThrowsError(try Query(obj))
     }
 
+    func testLongLogicalChainsEvaluate() throws {
+        // A flat chain is not nested, but it used to build a tree as deep
+        // as the chain, and evaluating 100,000 operands overflowed the stack.
+        let n = 100_000
+        let doc = Value.array([.object([("a", .number(Number(.int(1))))])])
+        let or = "$[?" + Array(repeating: "@.b", count: n).joined(separator: "||") + "||@.a]"
+        XCTAssertEqual(try Query(or).values(in: doc).count, 1)
+        let and = "$[?" + Array(repeating: "@.a==1", count: n).joined(separator: "&&") + "]"
+        XCTAssertEqual(try Query(and).values(in: doc).count, 1)
+        let mixed = "$[?" + Array(repeating: "@.b&&@.a", count: 1_000).joined(separator: "||") + "]"
+        XCTAssertEqual(try Query(mixed).values(in: doc).count, 0)
+    }
+
+    func testLongSegmentListsOverWideDocumentsAreCheap() throws {
+        // Every selected node used to copy the rest of the segment list,
+        // costing (nodes x segments).
+        let doc = Value.array(Array(repeating: .object([]), count: 5_000))
+        let query = try Query("$[*]" + String(repeating: "['a']", count: 20_000))
+        let start = Date()
+        XCTAssertEqual(try query.values(in: doc), [])
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+    }
+
     func testQueryDepthLimitIsConfigurable() throws {
         func parens(_ n: Int) -> String {
             "$[?" + String(repeating: "(", count: n) + "@.a" + String(repeating: ")", count: n) + "]"
