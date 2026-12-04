@@ -139,6 +139,8 @@ extension String {
     /// values, with no normalization. Swift's `==` instead uses canonical
     /// equivalence, which treats "\u{E9}" and "e\u{301}" as equal.
     func hasSameScalars(as other: String) -> Bool {
-        utf8.elementsEqual(other.utf8)
+        // Equal scalars imply canonical equivalence, so `==` (fast for
+        // the usual ASCII/NFC strings) rules out most mismatches first.
+        self == other && utf8.elementsEqual(other.utf8)
     }
 }
