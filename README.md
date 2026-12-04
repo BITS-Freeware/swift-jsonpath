@@ -126,9 +126,14 @@ MIT. See `LICENSE`.
   escapes (such as `"\ud800"`) are rejected.
 - **Regular expressions.** `match` and `search` accept only the I-Regexp
   (RFC 9485) grammar. A pattern outside it (`\d`, lookahead, backreferences,
-  lazy quantifiers, `{n,}`, inline flags) is invalid, and an invalid pattern
+  lazy quantifiers, inline flags) is invalid, and an invalid pattern
   makes the function return false, as RFC 9535 requires. Patterns run on a
   non-backtracking matcher, so match time is linear in the input and cannot
-  blow up on patterns like `(a+)+$`. `^` and `$` are accepted as start and
-  end assertions, as the compliance suite expects; see
+  blow up on patterns like `(a+)+$`; it grows with input length times
+  pattern size, and patterns that compile to more than 10,000 instructions
+  (large counted repetitions) are treated as invalid. `^` and `$` are
+  accepted as start and end assertions, as the compliance suite expects; see
   `docs/decisions/0003-iregexp-engine.md`.
+- **Strings.** Strings and member names compare as sequences of Unicode
+  scalars, with no normalization (RFC 9535): `"\u00e9"` and `"e\u0301"`
+  are different names.

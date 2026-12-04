@@ -18,6 +18,7 @@
 - Add the upstream BSD-2-Clause license text (with its copyright line) next to `Tests/Conformance/jsonpath-compliance-test-suite/cts.json`; a NOTICE names the project for now.
 - Decide on `^` and `$` in `match`/`search`: RFC 9485's grammar makes them literal characters, but the vendored compliance suite expects anchoring, so they are accepted as anchors (docs/decisions/0003).
 - Breaking API changes left for a decision: rename generic public types (`Value`, `Number`, `Query`, `Segment`, `Selector`, `Literal`, `JSONError`), unify `QueryError`/`JSONError`/`FoundationError`, share one JSON package across the sibling libraries, and enable Swift 6 language mode.
+- Decide whether to lower the I-Regexp program cap (10,000 instructions; worst case about 4 s per 100,000-character string) or add a lazy DFA.
 - Decide whether the reader should offer an option to accept duplicate member names and lone surrogates (currently rejected, documented as I-JSON rules).
 
 ## Log
@@ -39,3 +40,4 @@
 - 2026-12-03: M8: README API guide (every example verified by compiling and running against the real API), `CHANGELOG.md`, tag `v0.1.0` pushed at the green commit 42d6c2b. M8 done — swift-jsonpath is complete.
 - 2026-12-03: moved to BITS-Freeware/swift-jsonpath.
 - 2026-12-04: audit fixes: depth limits for reader (512) and query parser (256), RFC 9485 grammar validator with non-backtracking matcher and pattern cache, ASCII-only digits, Sendable AST, Benchmark no longer a product, Swift 5.10 CI job, hostile-input tests (docs/decisions/0003, 0004).
+- 2026-12-04: verification pass: {n,} accepted, regex cache keyed by scalars, class and per-step cost reduced, strings compared by scalars (no normalization), queries parsed as scalars (combining marks, CRLF), balanced logical chains (stack overflow on long ||/&& chains), linear normalized-path parsing, 0.1.0 initializers kept; property, differential, fuzz and concurrency tests.
