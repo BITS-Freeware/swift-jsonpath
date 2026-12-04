@@ -183,7 +183,7 @@ extension Query {
     ) -> [(NormalizedPath, Value)] {
         guard case .object(let members) = value else { return [] }
         return members
-            .filter { $0.0 == name }
+            .filter { $0.0.hasSameScalars(as: name) }
             .map { (path.appending(.member(name)), $0.1) }
     }
 

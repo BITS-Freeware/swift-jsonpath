@@ -84,7 +84,7 @@ public enum Value: Equatable, Sendable {
         case (.number(let a), .number(let b)):
             return a == b
         case (.string(let a), .string(let b)):
-            return a == b
+            return a.hasSameScalars(as: b)
         case (.array(let a), .array(let b)):
             guard a.count == b.count else { return false }
             for (x, y) in zip(a, b) where x != y { return false }
@@ -94,7 +94,7 @@ public enum Value: Equatable, Sendable {
             // the same members; member order is not significant.
             guard a.count == b.count else { return false }
             for (name, value) in a {
-                guard let other = b.first(where: { $0.0 == name }) else {
+                guard let other = b.first(where: { $0.0.hasSameScalars(as: name) }) else {
                     return false
                 }
                 if value != other.1 { return false }
@@ -126,10 +126,19 @@ extension Value: Hashable {
         case .object(let a):
             hasher.combine(5)
             // Hash in sorted order so member order is not significant.
-            for (name, value) in a.sorted(by: { $0.0 < $1.0 }) {
+            for (name, value) in a.sorted(by: { $0.0.utf8.lexicographicallyPrecedes($1.0.utf8) }) {
                 hasher.combine(name)
                 hasher.combine(value)
             }
         }
+    }
+}
+
+extension String {
+    /// RFC 9535 string equality: the same sequence of Unicode scalar
+    /// values, with no normalization. Swift's `==` instead uses canonical
+    /// equivalence, which treats "\u{E9}" and "e\u{301}" as equal.
+    func hasSameScalars(as other: String) -> Bool {
+        utf8.elementsEqual(other.utf8)
     }
 }

@@ -15,6 +15,15 @@ public struct NormalizedPath: Equatable, Sendable {
         case member(String)
         /// An element of an array, rendered `$[index]`.
         case index(Int64)
+
+        /// Member names compare by Unicode scalars, as in RFC 9535.
+        public static func == (lhs: Step, rhs: Step) -> Bool {
+            switch (lhs, rhs) {
+            case (.member(let a), .member(let b)): return a.hasSameScalars(as: b)
+            case (.index(let a), .index(let b)): return a == b
+            default: return false
+            }
+        }
     }
 
     /// The steps, in order from the root.
@@ -56,7 +65,7 @@ public struct NormalizedPath: Equatable, Sendable {
             switch step {
             case .member(let name):
                 guard case .object(let members) = current else { return nil }
-                guard let next = members.first(where: { $0.0 == name })?.1 else {
+                guard let next = members.first(where: { $0.0.hasSameScalars(as: name) })?.1 else {
                     return nil
                 }
                 current = next

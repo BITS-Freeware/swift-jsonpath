@@ -56,7 +56,9 @@ private struct Parser {
     var line = 1
     var column = 1
     /// Member names of each object on the parse stack, innermost last.
-    var objectKeyStack: [Set<String>] = []
+    /// Keys are UTF-8 bytes: names differ when their scalars differ,
+    /// even if Swift would call the strings canonically equivalent.
+    var objectKeyStack: [Set<[UInt8]>] = []
 
     let maxDepth: Int
     var depth = 0
@@ -154,10 +156,11 @@ private struct Parser {
                 throw error(.unexpectedCharacter)
             }
             let key = try parseString()
-            if objectKeyStack.last!.contains(key) {
+            let keyBytes = Array(key.utf8)
+            if objectKeyStack[objectKeyStack.count - 1].contains(keyBytes) {
                 throw error(.duplicateMemberName)
             }
-            objectKeyStack[objectKeyStack.count - 1].insert(key)
+            objectKeyStack[objectKeyStack.count - 1].insert(keyBytes)
             skipWhitespace()
             guard !atEnd, bytes[index] == 0x3A else { // :
                 throw error(.unexpectedCharacter)

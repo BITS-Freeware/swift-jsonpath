@@ -106,7 +106,7 @@ extension Literal: Equatable {
         case (.number(let a), .number(let b)):
             return a == b
         case (.string(let a), .string(let b)):
-            return a == b
+            return a.hasSameScalars(as: b)
         case (.bool(let a), .bool(let b)):
             return a == b
         case (.null, .null):
@@ -119,7 +119,7 @@ extension Literal: Equatable {
             // RFC 9535 2.3.5.2.2: objects are equal when they have
             // the same members in the same order.
             guard a.count == b.count else { return false }
-            for (x, y) in zip(a, b) where x.0 != y.0 || x.1 != y.1 { return false }
+            for (x, y) in zip(a, b) where !x.0.hasSameScalars(as: y.0) || x.1 != y.1 { return false }
             return true
         default:
             return false
