@@ -131,7 +131,25 @@ final class HostileInputTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 3)
     }
 
-    // MARK: Numbers
+    // MARK: Normalized paths
+
+    func testLongNormalizedPathParsesInLinearTime() {
+        // Each step used to remove the first element of an array, so
+        // parsing cost grew with the square of the path length.
+        let steps = (0..<40_000).map { i in i % 2 == 0 ? NormalizedPath.Step.index(Int64(i)) : .member("k\(i)") }
+        let path = NormalizedPath(steps: steps)
+        let start = Date()
+        XCTAssertEqual(NormalizedPath(string: path.string), path)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
+
+    func testMalformedNormalizedPathsAreRejected() {
+        for bad in ["$[+1]", "$[-1]", "$[01]", "$[1 ]", "$['\\u+041']", "$['\\u00g1']", "$[", "$['a'", "$['a]", "a"] {
+            XCTAssertNil(NormalizedPath(string: bad), bad)
+        }
+        XCTAssertEqual(NormalizedPath(string: "$[0]['\\u001f']"), NormalizedPath(steps: [.index(0), .member("\u{1F}")]))
+    }
+
 
     func testNonASCIIDigitsAreRejectedInNumbers() {
         // Arabic-Indic digit three: not a JSONPath digit.
