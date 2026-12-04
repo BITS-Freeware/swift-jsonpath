@@ -103,7 +103,7 @@ extension QueryParser {
     mutating func parseComparisonOp() throws -> ComparisonOp? {
         skipWhitespace()
         if pos + 1 < chars.count {
-            let two = String(chars[pos..<pos+2])
+            let two = String(scalars: chars[pos..<pos+2])
             switch two {
             case "==": pos += 2; return .equal
             case "!=": pos += 2; return .notEqual

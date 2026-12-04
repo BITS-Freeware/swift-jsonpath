@@ -10,13 +10,18 @@ let ijsonMax: Int64 = (1 << 53) - 1
 
 /// A recursive-descent parser for JSONPath queries (RFC 9535).
 struct QueryParser {
-    let chars: [Character]
+    /// The query as Unicode scalars. RFC 9535 is defined over scalars;
+    /// Swift `Character`s would join a quote or CR with what follows.
+    /// Error positions are scalar offsets.
+    let chars: [Unicode.Scalar]
+    let source: String
     var pos: Int = 0
     let maxNestingDepth: Int
     var depth = 0
 
     init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) {
-        self.chars = Array(source)
+        self.chars = Array(source.unicodeScalars)
+        self.source = source
         self.maxNestingDepth = maxNestingDepth
     }
 
@@ -55,7 +60,7 @@ struct QueryParser {
             segments.append(segment)
         }
 
-        return Query(source: String(chars), segments: segments)
+        return Query(source: source, segments: segments)
     }
 
     // MARK: Segment parsing
@@ -195,7 +200,7 @@ struct QueryParser {
         } else {
             var digits = ""
             while pos < chars.count && chars[pos].isASCIIDigit {
-                digits.append(chars[pos])
+                digits.unicodeScalars.append(chars[pos])
                 pos += 1
             }
             guard let v = Int64(digits) else {
@@ -295,7 +300,7 @@ struct QueryParser {
 
         var digits = ""
         while pos < chars.count && chars[pos].isASCIIDigit {
-            digits.append(chars[pos])
+            digits.unicodeScalars.append(chars[pos])
             pos += 1
         }
         guard let v = Int64(digits) else {
@@ -312,11 +317,25 @@ struct QueryParser {
 
 }
 
-extension Character {
-    /// True for the ASCII digits `0`-`9` only (RFC 9535 `DIGIT`);
-    /// `isNumber` would also accept digits from other scripts.
-    var isASCIIDigit: Bool {
-        guard let v = asciiValue else { return false }
-        return v >= 0x30 && v <= 0x39
+extension Unicode.Scalar {
+    /// True for the ASCII digits `0`-`9` only (RFC 9535 `DIGIT`).
+    var isASCIIDigit: Bool { value >= 0x30 && value <= 0x39 }
+
+    /// True for `a`-`z` (RFC 9535 `LCALPHA`).
+    var isLowercaseASCII: Bool { value >= 0x61 && value <= 0x7A }
+
+    /// True for `A`-`Z` and `a`-`z` (RFC 9535 `ALPHA`).
+    var isASCIILetter: Bool { isLowercaseASCII || (value >= 0x41 && value <= 0x5A) }
+
+    /// True for `0`-`9`, `A`-`F` and `a`-`f`.
+    var isASCIIHexDigit: Bool {
+        isASCIIDigit || (value >= 0x41 && value <= 0x46) || (value >= 0x61 && value <= 0x66)
+    }
+}
+
+extension String {
+    /// A string made of the given scalars.
+    init(scalars: ArraySlice<Unicode.Scalar>) {
+        self.init(String.UnicodeScalarView(scalars))
     }
 }
