@@ -22,12 +22,19 @@ public struct Query: Sendable {
     /// literals).
     public static let defaultMaxNestingDepth = 256
 
+    /// Parses `source` into a query, with the default nesting limit.
+    ///
+    /// - Throws: `QueryError` if the source is not a valid query.
+    public init(_ source: String) throws {
+        try self.init(source, maxNestingDepth: Query.defaultMaxNestingDepth)
+    }
+
     /// Parses `source` into a query.
     ///
     /// - Parameter maxNestingDepth: how deeply the query may nest before
     ///   parsing fails with `QueryError.nestingTooDeep`.
     /// - Throws: `QueryError` if the source is not a valid query.
-    public init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) throws {
+    public init(_ source: String, maxNestingDepth: Int) throws {
         var parser = QueryParser(source, maxNestingDepth: maxNestingDepth)
         self = try parser.parse()
     }

@@ -17,7 +17,12 @@ extension Value {
     /// duplicate member names and unpaired surrogate escapes are rejected.
     /// Numbers keep their exact value, and nesting deeper than `maxDepth`
     /// throws `JSONError` with kind `.nestingTooDeep`.
-    public init(data: Data, maxDepth: Int = JSONReader.defaultMaxDepth) throws {
+    public init(data: Data) throws {
+        self = try JSONReader().parse(data)
+    }
+
+    /// Parses `data` like `init(data:)`, with a custom nesting limit.
+    public init(data: Data, maxDepth: Int) throws {
         self = try JSONReader(maxDepth: maxDepth).parse(data)
     }
 }

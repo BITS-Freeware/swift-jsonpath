@@ -25,9 +25,14 @@ public struct JSONReader: Sendable {
     /// The deepest array/object nesting the reader accepts.
     public let maxDepth: Int
 
+    /// A reader with the default nesting limit.
+    public init() {
+        self.maxDepth = JSONReader.defaultMaxDepth
+    }
+
     /// - Parameter maxDepth: nesting limit; deeper input throws
     ///   `JSONError.Kind.nestingTooDeep`.
-    public init(maxDepth: Int = JSONReader.defaultMaxDepth) {
+    public init(maxDepth: Int) {
         self.maxDepth = maxDepth
     }
 
