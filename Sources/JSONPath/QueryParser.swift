@@ -10,11 +10,29 @@ let ijsonMax: Int64 = (1 << 53) - 1
 
 /// A recursive-descent parser for JSONPath queries (RFC 9535).
 struct QueryParser {
-    let chars: [Character]
+    /// The query as Unicode scalars. RFC 9535 is defined over scalars;
+    /// Swift `Character`s would join a quote or CR with what follows.
+    /// Error positions are scalar offsets.
+    let chars: [Unicode.Scalar]
+    let source: String
     var pos: Int = 0
+    let maxNestingDepth: Int
+    var depth = 0
 
-    init(_ source: String) {
-        self.chars = Array(source)
+    init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) {
+        self.chars = Array(source.unicodeScalars)
+        self.source = source
+        self.maxNestingDepth = maxNestingDepth
+    }
+
+    /// Call at the start of every recursive production, with
+    /// `defer { depth -= 1 }` right after, so deep input throws instead
+    /// of overflowing the stack.
+    mutating func enterNesting() throws {
+        depth += 1
+        if depth > maxNestingDepth {
+            throw QueryError.nestingTooDeep(position: pos)
+        }
     }
 
     // MARK: Entry point
@@ -42,7 +60,7 @@ struct QueryParser {
             segments.append(segment)
         }
 
-        return Query(source: String(chars), segments: segments)
+        return Query(source: source, segments: segments)
     }
 
     // MARK: Segment parsing
@@ -92,6 +110,8 @@ struct QueryParser {
     }
 
     mutating func parseBracketedSelection() throws -> [Selector] {
+        try enterNesting()
+        defer { depth -= 1 }
         guard pos < chars.count && chars[pos] == "[" else {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
@@ -147,7 +167,7 @@ struct QueryParser {
         case ":":
             return try parseSlice(start: nil)
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 return try parseIndexOrSlice(negative: false)
             }
             throw QueryError.unexpected(position: pos, got: String(chars[pos]))
@@ -167,20 +187,20 @@ struct QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             pos += 1
             value = 0
         } else {
             var digits = ""
-            while pos < chars.count && chars[pos].isNumber {
-                digits.append(chars[pos])
+            while pos < chars.count && chars[pos].isASCIIDigit {
+                digits.unicodeScalars.append(chars[pos])
                 pos += 1
             }
             guard let v = Int64(digits) else {
@@ -262,12 +282,12 @@ struct QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             pos += 1
@@ -279,8 +299,8 @@ struct QueryParser {
         }
 
         var digits = ""
-        while pos < chars.count && chars[pos].isNumber {
-            digits.append(chars[pos])
+        while pos < chars.count && chars[pos].isASCIIDigit {
+            digits.unicodeScalars.append(chars[pos])
             pos += 1
         }
         guard let v = Int64(digits) else {
@@ -295,4 +315,27 @@ struct QueryParser {
 
     // MARK: Filter expression parsing
 
+}
+
+extension Unicode.Scalar {
+    /// True for the ASCII digits `0`-`9` only (RFC 9535 `DIGIT`).
+    var isASCIIDigit: Bool { value >= 0x30 && value <= 0x39 }
+
+    /// True for `a`-`z` (RFC 9535 `LCALPHA`).
+    var isLowercaseASCII: Bool { value >= 0x61 && value <= 0x7A }
+
+    /// True for `A`-`Z` and `a`-`z` (RFC 9535 `ALPHA`).
+    var isASCIILetter: Bool { isLowercaseASCII || (value >= 0x41 && value <= 0x5A) }
+
+    /// True for `0`-`9`, `A`-`F` and `a`-`f`.
+    var isASCIIHexDigit: Bool {
+        isASCIIDigit || (value >= 0x41 && value <= 0x46) || (value >= 0x61 && value <= 0x66)
+    }
+}
+
+extension String {
+    /// A string made of the given scalars.
+    init(scalars: ArraySlice<Unicode.Scalar>) {
+        self.init(String.UnicodeScalarView(scalars))
+    }
 }

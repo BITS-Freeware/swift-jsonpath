@@ -2,12 +2,15 @@ import Foundation
 
 extension QueryParser {
     mutating func parseFunctionExpr() throws -> FunctionCall {
+        try enterNesting()
+        defer { depth -= 1 }
         var name = ""
+        let nameStart = pos
         while pos < chars.count && isFunctionNameChar(chars[pos]) {
-            name.append(chars[pos])
+            name.unicodeScalars.append(chars[pos])
             pos += 1
         }
-        guard !name.isEmpty && isFunctionNameStart(name[name.startIndex]) else {
+        guard pos > nameStart && isFunctionNameStart(chars[nameStart]) else {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
@@ -69,7 +72,7 @@ extension QueryParser {
             let num = try parseNumberLiteral()
             return .literal(num)
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 let num = try parseNumberLiteral()
                 return .literal(num)
             }
@@ -128,10 +131,10 @@ extension QueryParser {
                     guard pos + 4 <= chars.count else {
                         throw QueryError.invalidUnicodeEscape(position: pos)
                     }
-                    let hex = String(chars[pos..<pos+4])
-                    guard hex.allSatisfy({ $0.isHexDigit }) else {
+                    guard chars[pos..<pos+4].allSatisfy({ $0.isASCIIHexDigit }) else {
                         throw QueryError.invalidUnicodeEscape(position: pos)
                     }
+                    let hex = String(scalars: chars[pos..<pos+4])
                     guard let code = UInt32(hex, radix: 16) else {
                         throw QueryError.invalidUnicodeEscape(position: pos)
                     }
@@ -141,10 +144,10 @@ extension QueryParser {
                             throw QueryError.invalidUnicodeEscape(position: pos)
                         }
                         pos += 2
-                        let hex2 = String(chars[pos..<pos+4])
-                        guard hex2.allSatisfy({ $0.isHexDigit }) else {
+                        guard chars[pos..<pos+4].allSatisfy({ $0.isASCIIHexDigit }) else {
                             throw QueryError.invalidUnicodeEscape(position: pos)
                         }
+                        let hex2 = String(scalars: chars[pos..<pos+4])
                         guard let code2 = UInt32(hex2, radix: 16) else {
                             throw QueryError.invalidUnicodeEscape(position: pos)
                         }
@@ -169,10 +172,10 @@ extension QueryParser {
                     throw QueryError.invalidEscape(position: pos)
                 }
             } else {
-                if let scalar = c.unicodeScalars.first, scalar.value < 0x20 {
+                if c.value < 0x20 {
                     throw QueryError.unexpected(position: pos, got: String(c))
                 }
-                result.append(c)
+                result.unicodeScalars.append(c)
                 pos += 1
             }
         }
@@ -188,20 +191,20 @@ extension QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.invalidNumber(position: start)
         }
 
         var intPart = ""
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             intPart = "0"
             pos += 1
         } else {
-            while pos < chars.count && chars[pos].isNumber {
-                intPart.append(chars[pos])
+            while pos < chars.count && chars[pos].isASCIIDigit {
+                intPart.unicodeScalars.append(chars[pos])
                 pos += 1
             }
         }
@@ -211,11 +214,11 @@ extension QueryParser {
         if pos < chars.count && chars[pos] == "." {
             hasFrac = true
             pos += 1
-            if pos >= chars.count || !chars[pos].isNumber {
+            if pos >= chars.count || !chars[pos].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
-            while pos < chars.count && chars[pos].isNumber {
-                fracPart.append(chars[pos])
+            while pos < chars.count && chars[pos].isASCIIDigit {
+                fracPart.unicodeScalars.append(chars[pos])
                 pos += 1
             }
         }
@@ -230,11 +233,11 @@ extension QueryParser {
                 if chars[pos] == "-" { expNegative = true }
                 pos += 1
             }
-            if pos >= chars.count || !chars[pos].isNumber {
+            if pos >= chars.count || !chars[pos].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
-            while pos < chars.count && chars[pos].isNumber {
-                expPart.append(chars[pos])
+            while pos < chars.count && chars[pos].isASCIIDigit {
+                expPart.unicodeScalars.append(chars[pos])
                 pos += 1
             }
         }
@@ -268,15 +271,15 @@ extension QueryParser {
         // A member name starts with a letter, underscore, or a non-ASCII
         // character (e.g. ☺, 😀). It does not start with a digit or ASCII
         // punctuation (e.g. `$.1`, `$.&` are invalid).
-        if !(first.isLetter || first == "_" || isNonAscii(first)) {
+        if !(first.isASCIILetter || first == "_" || isNonAscii(first)) {
             throw QueryError.unexpected(position: pos, got: String(first))
         }
         var name = String(first)
         pos += 1
         while pos < chars.count {
             let c = chars[pos]
-            if c.isLetter || c == "_" || c.isNumber || isNonAscii(c) {
-                name.append(c)
+            if c.isASCIILetter || c == "_" || c.isASCIIDigit || isNonAscii(c) {
+                name.unicodeScalars.append(c)
                 pos += 1
             } else {
                 break
@@ -287,15 +290,14 @@ extension QueryParser {
 
     /// True for characters outside the basic ASCII range. These are allowed
     /// in member names (the conformance suite uses ☺ and 😀).
-    func isNonAscii(_ c: Character) -> Bool {
-        guard let s = c.unicodeScalars.first else { return false }
-        return s.value > 127
+    func isNonAscii(_ c: Unicode.Scalar) -> Bool {
+        c.value > 127
     }
 
     // MARK: Keywords
 
     mutating func matchKeyword(_ keyword: String) throws {
-        let k = Array(keyword)
+        let k = Array(keyword.unicodeScalars)
         guard pos + k.count <= chars.count else {
             throw QueryError.unexpected(position: pos, got: "end of input")
         }
@@ -309,12 +311,12 @@ extension QueryParser {
 
     // MARK: Function name helpers
 
-    func isFunctionNameStart(_ c: Character) -> Bool {
-        c.isLowercase
+    func isFunctionNameStart(_ c: Unicode.Scalar) -> Bool {
+        c.isLowercaseASCII
     }
 
-    func isFunctionNameChar(_ c: Character) -> Bool {
-        c.isLowercase || c.isNumber || c == "_"
+    func isFunctionNameChar(_ c: Unicode.Scalar) -> Bool {
+        c.isLowercaseASCII || c.isASCIIDigit || c == "_"
     }
 
     // MARK: Whitespace

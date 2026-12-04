@@ -15,6 +15,15 @@ public struct NormalizedPath: Equatable, Sendable {
         case member(String)
         /// An element of an array, rendered `$[index]`.
         case index(Int64)
+
+        /// Member names compare by Unicode scalars, as in RFC 9535.
+        public static func == (lhs: Step, rhs: Step) -> Bool {
+            switch (lhs, rhs) {
+            case (.member(let a), .member(let b)): return a.hasSameScalars(as: b)
+            case (.index(let a), .index(let b)): return a == b
+            default: return false
+            }
+        }
     }
 
     /// The steps, in order from the root.
@@ -56,7 +65,7 @@ public struct NormalizedPath: Equatable, Sendable {
             switch step {
             case .member(let name):
                 guard case .object(let members) = current else { return nil }
-                guard let next = members.first(where: { $0.0 == name })?.1 else {
+                guard let next = members.first(where: { $0.0.hasSameScalars(as: name) })?.1 else {
                     return nil
                 }
                 current = next
@@ -76,15 +85,16 @@ public struct NormalizedPath: Equatable, Sendable {
     /// Parses a normalized path string into its steps. Returns `nil` if
     /// the string is not a well-formed normalized path.
     public init?(string: String) {
-        var chars = Array(string.unicodeScalars)
+        // An ArraySlice, so `removeFirst()` is O(1) rather than O(n).
+        var chars = ArraySlice(string.unicodeScalars)
         guard let first = chars.first, first.value == 0x24 else { return nil } // $
         chars.removeFirst()
         var steps: [Step] = []
         while !chars.isEmpty {
-            guard chars[0].value == 0x5B else { return nil } // [
+            guard chars[chars.startIndex].value == 0x5B else { return nil } // [
             chars.removeFirst()
             if chars.isEmpty { return nil }
-            if chars[0].value == 0x27 {
+            if chars[chars.startIndex].value == 0x27 {
                 // A member step: ['...'].
                 chars.removeFirst()
                 var name = ""
@@ -108,7 +118,8 @@ public struct NormalizedPath: Equatable, Sendable {
                         case 0x72: name.unicodeScalars.append(Unicode.Scalar(0x0D)!) // r
                         case 0x74: name.unicodeScalars.append(Unicode.Scalar(0x09)!) // t
                         case 0x75: // u
-                            guard chars.count >= 4 else { return nil }
+                            guard chars.count >= 4,
+                                  chars.prefix(4).allSatisfy({ $0.isASCIIHexDigit }) else { return nil }
                             let hex = String(chars.prefix(4).map { Character($0) })
                             guard let code = UInt32(hex, radix: 16),
                                   let scalar = Unicode.Scalar(code) else { return nil }
@@ -122,18 +133,21 @@ public struct NormalizedPath: Equatable, Sendable {
                     }
                 }
                 guard closed else { return nil }
-                guard !chars.isEmpty, chars[0].value == 0x5D else { return nil } // ]
+                guard !chars.isEmpty, chars[chars.startIndex].value == 0x5D else { return nil } // ]
                 chars.removeFirst()
                 steps.append(.member(String(name)))
             } else {
                 // An index step: [integer].
                 var digits = ""
-                while !chars.isEmpty, chars[0].value != 0x5D {
+                while !chars.isEmpty, chars[chars.startIndex].value != 0x5D {
                     digits.unicodeScalars.append(chars.removeFirst())
                 }
-                guard !chars.isEmpty, chars[0].value == 0x5D else { return nil } // ]
+                guard !chars.isEmpty, chars[chars.startIndex].value == 0x5D else { return nil } // ]
                 chars.removeFirst()
-                guard let i = Int64(digits) else { return nil }
+                // A non-negative integer without sign or leading zeros.
+                guard digits.unicodeScalars.allSatisfy({ $0.isASCIIDigit }),
+                      digits == "0" || !digits.hasPrefix("0"),
+                      let i = Int64(digits) else { return nil }
                 steps.append(.index(i))
             }
         }

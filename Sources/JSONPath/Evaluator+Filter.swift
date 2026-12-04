@@ -102,7 +102,7 @@ extension Query {
             startPath = .root
         }
         var nodes: [ResultNode] = []
-        try evaluateSegments(ref.segments, on: start, root: ctx.root, path: startPath, into: &nodes)
+        try evaluateSegments(ref.segments[...], on: start, root: ctx.root, path: startPath, into: &nodes)
         return nodes.map(\.value)
     }
 
