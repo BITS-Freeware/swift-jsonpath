@@ -73,7 +73,9 @@ struct IRegexpCharSet {
 
 indirect enum IRegexpNode {
     case empty
-    case set(IRegexpCharSet)
+    /// An index into the parsed pattern's `sets`. A repeated node shares
+    /// one set, so the matcher tests each set once per input character.
+    case set(Int)
     case startOfText
     case endOfText
     case concat([IRegexpNode])
@@ -89,18 +91,25 @@ struct IRegexpParser {
 
     private let scalars: [Unicode.Scalar]
     private var pos = 0
+    /// Normalized character sets, indexed by `IRegexpNode.set`.
+    private var sets: [IRegexpCharSet] = []
 
     init(_ pattern: String) {
         scalars = Array(pattern.unicodeScalars)
     }
 
     /// Parses the whole pattern, or returns nil if it is not valid I-Regexp.
-    static func parse(_ pattern: String) -> IRegexpNode? {
+    static func parse(_ pattern: String) -> (node: IRegexpNode, sets: [IRegexpCharSet])? {
         var p = IRegexpParser(pattern)
         guard let node = p.parseAlternation(depth: 0), p.pos == p.scalars.count else {
             return nil
         }
-        return node
+        return (node, p.sets)
+    }
+
+    private mutating func setNode(_ set: IRegexpCharSet) -> IRegexpNode {
+        sets.append(set.normalized())
+        return .set(sets.count - 1)
     }
 
     private var peek: Unicode.Scalar? { pos < scalars.count ? scalars[pos] : nil }
@@ -192,14 +201,14 @@ struct IRegexpParser {
             pos += 1
             return inner
         case "[":
-            return parseClass().map { .set($0.normalized()) }
+            return parseClass().map { setNode($0) }
         case ".":
             var set = IRegexpCharSet()
             set.negated = true
             set.ranges = [(0x0A, 0x0A), (0x0D, 0x0D)]
-            return .set(set.normalized())
+            return setNode(set)
         case "\\":
-            return parseEscape(inClass: false).map { .set($0.normalized()) }
+            return parseEscape(inClass: false).map { setNode($0) }
         case "^":
             return .startOfText
         case "$":
@@ -207,7 +216,7 @@ struct IRegexpParser {
         case "*", "+", "?", "{", "}", "]", ")", "|":
             return nil
         default:
-            return .set(Self.single(c.value).normalized())
+            return setNode(Self.single(c.value))
         }
     }
 

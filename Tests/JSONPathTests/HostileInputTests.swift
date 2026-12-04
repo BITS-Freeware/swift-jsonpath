@@ -107,6 +107,18 @@ final class HostileInputTests: XCTestCase {
         XCTAssertFalse(IRegexp.isValid("((((a{1000}){1000}){1000}){1000})"))
     }
 
+    func testLargeCountedRepetitionIsBounded() {
+        // Up to 9,000 live states for every input character: matching is
+        // O(input x program), so a big program over a long string is the
+        // matcher's worst case. Kept small for debug builds; release runs
+        // about 4 ns per state step.
+        let subject = String(repeating: "a", count: 2_000)
+        let start = Date()
+        XCTAssertFalse(IRegexp.search(subject, pattern: "(a{1000}){9}b"))
+        XCTAssertTrue(IRegexp.search(subject + "b", pattern: "(a{1000}){2}b"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4)
+    }
+
     func testLongPropertyNameIsRejectedQuickly() {
         // Combining marks after `\p{L` used to be counted as part of one
         // character, so the name check never stopped and cost grew with

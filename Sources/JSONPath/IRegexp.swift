@@ -43,7 +43,7 @@ enum IRegexp {
                 return hit
             }
             lock.unlock()
-            let built = IRegexpParser.parse(pattern).flatMap(IRegexpProgram.compile)
+            let built = IRegexpParser.parse(pattern).flatMap { IRegexpProgram.compile($0.node, sets: $0.sets) }
             lock.lock()
             if entries.count >= limit { entries.removeAll() }
             entries[key] = .some(built)
