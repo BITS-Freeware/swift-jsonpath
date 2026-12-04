@@ -8,7 +8,7 @@ Linux.
 
 ## Requirements
 
-- Swift 5.9 or later
+- Swift 5.10 or later
 - macOS, iOS, or Linux (Foundation only)
 
 ## Usage
@@ -60,7 +60,7 @@ let startsA = try Query("$.store.book[?match(@.title, 'A.*')]")
 ### Building a `Value`
 
 ```swift
-// From strict JSON data (throws JSONError with byte offsets on bad input):
+// From JSON data (throws JSONError with byte offsets on bad input):
 let v1 = try Value(data: Data("[1, 2, 3]".utf8))
 
 // From a JSONSerialization object (throws FoundationError for unsupported
@@ -113,3 +113,22 @@ let data = JSONSerializer().data(for: document)
 ## License
 
 MIT. See `LICENSE`.
+
+## Limits and strictness
+
+- **Nesting depth.** Documents (`Value(data:maxDepth:)`, `JSONReader(maxDepth:)`)
+  nest at most 512 levels by default and queries
+  (`Query(_:maxNestingDepth:)`) at most 256. Deeper input throws
+  `JSONError` (`.nestingTooDeep`) or `QueryError.nestingTooDeep` instead of
+  overflowing the stack.
+- **JSON reader.** It follows RFC 8259 plus two I-JSON (RFC 7493) rules that
+  RFC 8259 leaves optional: duplicate member names and unpaired surrogate
+  escapes (such as `"\ud800"`) are rejected.
+- **Regular expressions.** `match` and `search` accept only the I-Regexp
+  (RFC 9485) grammar. A pattern outside it (`\d`, lookahead, backreferences,
+  lazy quantifiers, `{n,}`, inline flags) is invalid, and an invalid pattern
+  makes the function return false, as RFC 9535 requires. Patterns run on a
+  non-backtracking matcher, so match time is linear in the input and cannot
+  blow up on patterns like `(a+)+$`. `^` and `$` are accepted as start and
+  end assertions, as the compliance suite expects; see
+  `docs/decisions/0003-iregexp-engine.md`.
