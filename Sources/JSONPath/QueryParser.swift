@@ -12,9 +12,22 @@ let ijsonMax: Int64 = (1 << 53) - 1
 struct QueryParser {
     let chars: [Character]
     var pos: Int = 0
+    let maxNestingDepth: Int
+    var depth = 0
 
-    init(_ source: String) {
+    init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) {
         self.chars = Array(source)
+        self.maxNestingDepth = maxNestingDepth
+    }
+
+    /// Call at the start of every recursive production, with
+    /// `defer { depth -= 1 }` right after, so deep input throws instead
+    /// of overflowing the stack.
+    mutating func enterNesting() throws {
+        depth += 1
+        if depth > maxNestingDepth {
+            throw QueryError.nestingTooDeep(position: pos)
+        }
     }
 
     // MARK: Entry point
@@ -92,6 +105,8 @@ struct QueryParser {
     }
 
     mutating func parseBracketedSelection() throws -> [Selector] {
+        try enterNesting()
+        defer { depth -= 1 }
         guard pos < chars.count && chars[pos] == "[" else {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
@@ -147,7 +162,7 @@ struct QueryParser {
         case ":":
             return try parseSlice(start: nil)
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 return try parseIndexOrSlice(negative: false)
             }
             throw QueryError.unexpected(position: pos, got: String(chars[pos]))
@@ -167,19 +182,19 @@ struct QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             pos += 1
             value = 0
         } else {
             var digits = ""
-            while pos < chars.count && chars[pos].isNumber {
+            while pos < chars.count && chars[pos].isASCIIDigit {
                 digits.append(chars[pos])
                 pos += 1
             }
@@ -262,12 +277,12 @@ struct QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             pos += 1
@@ -279,7 +294,7 @@ struct QueryParser {
         }
 
         var digits = ""
-        while pos < chars.count && chars[pos].isNumber {
+        while pos < chars.count && chars[pos].isASCIIDigit {
             digits.append(chars[pos])
             pos += 1
         }
@@ -295,4 +310,13 @@ struct QueryParser {
 
     // MARK: Filter expression parsing
 
+}
+
+extension Character {
+    /// True for the ASCII digits `0`-`9` only (RFC 9535 `DIGIT`);
+    /// `isNumber` would also accept digits from other scripts.
+    var isASCIIDigit: Bool {
+        guard let v = asciiValue else { return false }
+        return v >= 0x30 && v <= 0x39
+    }
 }

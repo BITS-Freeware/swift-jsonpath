@@ -1,55 +1,35 @@
 // A strict JSON reader (RFC 8259) over `String` and `Data`.
 //
 // - Objects keep their member order.
-// - Duplicate member names are rejected.
+// - Duplicate member names are rejected, and so are lone surrogate escapes.
+//   Both are I-JSON (RFC 7493) rules that are stricter than RFC 8259, which
+//   allows them; see the `JSONReader` documentation.
+// - Nesting deeper than `maxDepth` (default 512) throws `.nestingTooDeep`
+//   instead of exhausting the stack.
 // - Integers in the I-JSON range (RFC 7493) are stored exactly as
 //   `Int64`; every other number is `Double`.
 // - Errors carry the line, column and byte offset of the problem.
 
 import Foundation
 
-/// An error from the JSON reader.
-public struct JSONError: Error, Equatable, Sendable {
-    public enum Kind: Equatable, Sendable {
-        /// The input ended in the middle of a value.
-        case unexpectedEnd
-        /// A character that cannot start or continue a value.
-        case unexpectedCharacter
-        /// A number that does not match the RFC 8259 grammar.
-        case invalidNumber
-        /// An escape sequence that is not one of `\" \\ \/ \b \f \n \r \t \uXXXX`.
-        case invalidEscape
-        /// A control character (U+0000 ... U+001F) inside a string.
-        case unescapedControlCharacter
-        /// The same member name appears twice in one object.
-        case duplicateMemberName
-        /// Input that is not valid UTF-8.
-        case invalidUTF8
-        /// A value where a different kind of value is required.
-        case unexpectedValue
-        /// Non-whitespace content after the top-level value.
-        case trailingContent
-    }
-
-    public let kind: Kind
-    /// 1-based line number.
-    public let line: Int
-    /// 1-based column, in UTF-8 bytes from the start of the line.
-    public let column: Int
-    /// 0-based byte offset in the input.
-    public let byteOffset: Int
-
-    init(_ kind: Kind, line: Int, column: Int, byteOffset: Int) {
-        self.kind = kind
-        self.line = line
-        self.column = column
-        self.byteOffset = byteOffset
-    }
-}
-
 /// Reads JSON text into a `Value`.
+///
+/// The reader follows RFC 8259 with the I-JSON (RFC 7493) restrictions that
+/// matter for JSONPath: duplicate member names and unpaired surrogate
+/// escapes (`"\ud800"`) are rejected, which RFC 8259 itself would allow.
+/// Numbers in the I-JSON integer range are kept exactly.
 public struct JSONReader: Sendable {
-    public init() {}
+    /// The default limit on array/object nesting.
+    public static let defaultMaxDepth = 512
+
+    /// The deepest array/object nesting the reader accepts.
+    public let maxDepth: Int
+
+    /// - Parameter maxDepth: nesting limit; deeper input throws
+    ///   `JSONError.Kind.nestingTooDeep`.
+    public init(maxDepth: Int = JSONReader.defaultMaxDepth) {
+        self.maxDepth = maxDepth
+    }
 
     public func parse(_ source: String) throws -> Value {
         try parse(Array(source.utf8))
@@ -60,7 +40,7 @@ public struct JSONReader: Sendable {
     }
 
     private func parse(_ bytes: [UInt8]) throws -> Value {
-        var p = Parser(bytes: bytes)
+        var p = Parser(bytes: bytes, maxDepth: maxDepth)
         let value = try p.parseValue()
         p.skipWhitespace()
         guard p.atEnd else {
@@ -78,8 +58,18 @@ private struct Parser {
     /// Member names of each object on the parse stack, innermost last.
     var objectKeyStack: [Set<String>] = []
 
-    init(bytes: [UInt8]) {
+    let maxDepth: Int
+    var depth = 0
+
+    init(bytes: [UInt8], maxDepth: Int) {
         self.bytes = bytes
+        self.maxDepth = maxDepth
+    }
+
+    /// Enters an array or object, throwing when it would exceed the limit.
+    mutating func enterContainer() throws {
+        depth += 1
+        if depth > maxDepth { throw error(.nestingTooDeep) }
     }
 
     var atEnd: Bool { index >= bytes.count }
@@ -147,6 +137,8 @@ private struct Parser {
     }
 
     mutating func parseObject() throws -> Value {
+        try enterContainer()
+        defer { depth -= 1 }
         advance() // {
         var members: [(String, Value)] = []
         objectKeyStack.append(Set())
@@ -187,6 +179,8 @@ private struct Parser {
     }
 
     mutating func parseArray() throws -> Value {
+        try enterContainer()
+        defer { depth -= 1 }
         advance() // [
         var items: [Value] = []
         skipWhitespace()

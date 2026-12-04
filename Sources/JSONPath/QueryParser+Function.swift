@@ -2,6 +2,8 @@ import Foundation
 
 extension QueryParser {
     mutating func parseFunctionExpr() throws -> FunctionCall {
+        try enterNesting()
+        defer { depth -= 1 }
         var name = ""
         while pos < chars.count && isFunctionNameChar(chars[pos]) {
             name.append(chars[pos])
@@ -69,7 +71,7 @@ extension QueryParser {
             let num = try parseNumberLiteral()
             return .literal(num)
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 let num = try parseNumberLiteral()
                 return .literal(num)
             }
@@ -188,19 +190,19 @@ extension QueryParser {
             isNegative = true
         }
 
-        if pos >= chars.count || !chars[pos].isNumber {
+        if pos >= chars.count || !chars[pos].isASCIIDigit {
             throw QueryError.invalidNumber(position: start)
         }
 
         var intPart = ""
         if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isNumber {
+            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
             intPart = "0"
             pos += 1
         } else {
-            while pos < chars.count && chars[pos].isNumber {
+            while pos < chars.count && chars[pos].isASCIIDigit {
                 intPart.append(chars[pos])
                 pos += 1
             }
@@ -211,10 +213,10 @@ extension QueryParser {
         if pos < chars.count && chars[pos] == "." {
             hasFrac = true
             pos += 1
-            if pos >= chars.count || !chars[pos].isNumber {
+            if pos >= chars.count || !chars[pos].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
-            while pos < chars.count && chars[pos].isNumber {
+            while pos < chars.count && chars[pos].isASCIIDigit {
                 fracPart.append(chars[pos])
                 pos += 1
             }
@@ -230,10 +232,10 @@ extension QueryParser {
                 if chars[pos] == "-" { expNegative = true }
                 pos += 1
             }
-            if pos >= chars.count || !chars[pos].isNumber {
+            if pos >= chars.count || !chars[pos].isASCIIDigit {
                 throw QueryError.invalidNumber(position: start)
             }
-            while pos < chars.count && chars[pos].isNumber {
+            while pos < chars.count && chars[pos].isASCIIDigit {
                 expPart.append(chars[pos])
                 pos += 1
             }
@@ -275,7 +277,7 @@ extension QueryParser {
         pos += 1
         while pos < chars.count {
             let c = chars[pos]
-            if c.isLetter || c == "_" || c.isNumber || isNonAscii(c) {
+            if c.isLetter || c == "_" || c.isASCIIDigit || isNonAscii(c) {
                 name.append(c)
                 pos += 1
             } else {
@@ -314,7 +316,7 @@ extension QueryParser {
     }
 
     func isFunctionNameChar(_ c: Character) -> Bool {
-        c.isLowercase || c.isNumber || c == "_"
+        c.isLowercase || c.isASCIIDigit || c == "_"
     }
 
     // MARK: Whitespace

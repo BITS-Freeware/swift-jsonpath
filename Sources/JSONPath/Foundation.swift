@@ -10,13 +10,15 @@ import Foundation
 // MARK: - Value from Data
 
 extension Value {
-    /// Parses `data` as strict JSON (RFC 8259) into a `Value`.
+    /// Parses `data` as JSON (RFC 8259) into a `Value`.
     ///
-    /// This is the same reader the library uses everywhere else:
-    /// duplicate member names are rejected and numbers keep their exact
-    /// value.
-    public init(data: Data) throws {
-        self = try JSONReader().parse(data)
+    /// This is the same reader the library uses everywhere else. It applies
+    /// the I-JSON (RFC 7493) restrictions that RFC 8259 leaves optional:
+    /// duplicate member names and unpaired surrogate escapes are rejected.
+    /// Numbers keep their exact value, and nesting deeper than `maxDepth`
+    /// throws `JSONError` with kind `.nestingTooDeep`.
+    public init(data: Data, maxDepth: Int = JSONReader.defaultMaxDepth) throws {
+        self = try JSONReader(maxDepth: maxDepth).parse(data)
     }
 }
 
@@ -61,7 +63,8 @@ extension Value {
             throw FoundationError(.unsupportedType)
         }
         let data = try JSONSerialization.data(withJSONObject: wrapped)
-        let array = try JSONReader().parse(data)
+        // One extra level for the wrapper array added above.
+        let array = try JSONReader(maxDepth: JSONReader.defaultMaxDepth + 1).parse(data)
         guard case .array(let elements) = array, elements.count == 1 else {
             throw FoundationError(.unsupportedType)
         }
