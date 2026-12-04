@@ -15,14 +15,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   overflowing the stack. Both limits are configurable.
 - `match` and `search` run on a non-backtracking matcher with cached
   compiled patterns, so patterns such as `(a+)+$` can no longer hang.
+  Large character classes and counted repetitions no longer multiply the
+  per-character cost.
+- A long flat chain of `||` or `&&` operands (100,000) no longer overflows
+  the stack during evaluation, and long segment lists over wide documents
+  no longer cost segments x nodes.
+- `NormalizedPath(string:)` runs in linear time (a 40,000-step path took
+  about a minute).
 
 ### Changed
 
 - I-Regexp patterns are validated against the full RFC 9485 grammar.
   Patterns using `\d`, `\w`, lookaround, backreferences, lazy or possessive
-  quantifiers, `{n,}`, inline flags, `\Q..\E` or other non-I-Regexp
-  syntax are now invalid, so `match`/`search` return false for them
-  (RFC 9535 section 2.4.3). `^` and `$` still act as anchors.
+  quantifiers, inline flags, `\Q..\E` or other non-I-Regexp syntax are now
+  invalid, so `match`/`search` return false for them (RFC 9535 section
+  2.4.3). `{n,}` is valid, as RFC 9485 allows. `^` and `$` still act as
+  anchors.
+- Strings and member names compare by Unicode scalars, without
+  normalization (RFC 9535): `"\u00e9"` and `"e\u0301"` are no longer equal
+  in filters, name selectors, `Value ==` or `NormalizedPath ==`, and the
+  reader no longer rejects an object with both as duplicate names.
+- Queries are parsed as Unicode scalars: string literals starting with a
+  combining mark, escapes followed by one, and CRLF whitespace are
+  accepted. `QueryError` positions are scalar offsets.
+- `NormalizedPath(string:)` rejects indices with a sign or leading zeros.
 - `QueryError` has a new case, `nestingTooDeep(position:)`, and `JSONError.Kind`
   has `nestingTooDeep`; exhaustive `switch` statements over them need a case.
 - The `jsonpath-benchmark` product is gone. The `Benchmark` target remains:
@@ -34,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Canonically equivalent patterns (for example a precomposed and a
+  decomposed `é`) no longer share one cached compiled program.
 - README now states Swift 5.10 or later, and the documentation describes the
   reader's I-JSON rules (duplicate names and lone surrogates are rejected).
 
