@@ -103,4 +103,14 @@ final class IRegexpGrammarTests: XCTestCase {
         XCTAssertFalse(IRegexp.fullMatch("e\u{301}", pattern: "."))
         XCTAssertTrue(IRegexp.fullMatch("e\u{301}", pattern: ".\\p{Mn}"))
     }
+
+    /// RFC 9485 `CCchar` excludes an unescaped `-`, so a range that starts
+    /// at `-` must escape it: `[\--/]` is valid, `[--/]` is not.
+    func testRangeStartingAtHyphenNeedsAnEscape() {
+        XCTAssertFalse(IRegexp.isValid("[--/]"))
+        XCTAssertTrue(IRegexp.isValid("[\\--/]"))
+        XCTAssertTrue(IRegexp.fullMatch(".", pattern: "[\\--/]"))
+        XCTAssertFalse(IRegexp.fullMatch(",", pattern: "[\\--/]"))
+        XCTAssertTrue(IRegexp.fullMatch("-", pattern: "[-a]"))
+    }
 }
