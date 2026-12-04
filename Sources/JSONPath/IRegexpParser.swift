@@ -2,7 +2,7 @@
 //
 // The parser accepts exactly the RFC 9485 grammar and nothing else, so
 // features that RFC 9485 leaves out (shorthand classes like `\d`, lazy
-// quantifiers, lookaround, backreferences, inline flags, `{n,}`) make a
+// quantifiers, lookaround, backreferences, inline flags) make a
 // pattern invalid. The parser is recursive only through parenthesised
 // groups, and `maxGroupDepth` bounds that recursion.
 //
@@ -12,28 +12,63 @@
 // patterns (see docs/decisions/0003-iregexp-engine.md).
 
 /// A set of Unicode scalars: ranges and general categories, optionally negated.
+///
+/// The parser collects members in `ranges` and `categories`; `normalized()`
+/// then sorts and merges the ranges and folds the categories into one set,
+/// so `contains` costs O(log ranges) however many members a class lists.
 struct IRegexpCharSet {
     var negated = false
     var ranges: [(UInt32, UInt32)] = []
     /// General-category items; each may be complemented (`\P{..}`).
     var categories: [(Set<Unicode.GeneralCategory>, complement: Bool)] = []
+    /// The categories that `categories` selects; set by `normalized()`.
+    private var matchingCategories: Set<Unicode.GeneralCategory> = []
 
+    /// The same set with sorted, merged ranges and folded categories.
+    func normalized() -> IRegexpCharSet {
+        var out = IRegexpCharSet()
+        out.negated = negated
+        for r in ranges.sorted(by: { $0.0 < $1.0 }) {
+            if let last = out.ranges.last, r.0 <= last.1 + 1 {
+                out.ranges[out.ranges.count - 1].1 = max(last.1, r.1)
+            } else {
+                out.ranges.append(r)
+            }
+        }
+        for gc in Self.allCategories
+        where categories.contains(where: { $0.0.contains(gc) != $0.complement }) {
+            out.matchingCategories.insert(gc)
+        }
+        return out
+    }
+
+    /// Only meaningful on a `normalized()` set.
     func contains(_ scalar: Unicode.Scalar) -> Bool {
         let v = scalar.value
-        var hit = false
-        for (lo, hi) in ranges where v >= lo && v <= hi {
-            hit = true
-            break
+        // First merged range that ends at or after `v`.
+        var lo = 0
+        var hi = ranges.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if ranges[mid].1 < v { lo = mid + 1 } else { hi = mid }
         }
-        if !hit, !categories.isEmpty {
-            let cat = scalar.properties.generalCategory
-            for (set, complement) in categories where set.contains(cat) != complement {
-                hit = true
-                break
-            }
+        var hit = lo < ranges.count && ranges[lo].0 <= v
+        if !hit, !matchingCategories.isEmpty {
+            hit = matchingCategories.contains(scalar.properties.generalCategory)
         }
         return hit != negated
     }
+
+    private static let allCategories: [Unicode.GeneralCategory] = [
+        .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+        .nonspacingMark, .spacingMark, .enclosingMark,
+        .decimalNumber, .letterNumber, .otherNumber,
+        .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+        .initialPunctuation, .finalPunctuation, .otherPunctuation,
+        .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol,
+        .spaceSeparator, .lineSeparator, .paragraphSeparator,
+        .control, .format, .surrogate, .privateUse, .unassigned,
+    ]
 }
 
 indirect enum IRegexpNode {
@@ -113,14 +148,20 @@ struct IRegexpParser {
             return .repeated(atom, min: 0, max: 1)
         case "{":
             pos += 1
+            // RFC 9485: `{n}`, `{n,}` or `{n,m}`.
             guard let lo = parseNumber() else { return nil }
-            var hi = lo
+            var hi: Int? = lo
             if peek == "," {
                 pos += 1
-                guard let h = parseNumber() else { return nil }
-                hi = h
+                if peek == "}" {
+                    hi = nil
+                } else {
+                    guard let h = parseNumber() else { return nil }
+                    hi = h
+                }
             }
-            guard peek == "}", lo <= hi else { return nil }
+            guard peek == "}" else { return nil }
+            if let hi, lo > hi { return nil }
             pos += 1
             return .repeated(atom, min: lo, max: hi)
         default:
@@ -151,14 +192,14 @@ struct IRegexpParser {
             pos += 1
             return inner
         case "[":
-            return parseClass().map { .set($0) }
+            return parseClass().map { .set($0.normalized()) }
         case ".":
             var set = IRegexpCharSet()
             set.negated = true
             set.ranges = [(0x0A, 0x0A), (0x0D, 0x0D)]
-            return .set(set)
+            return .set(set.normalized())
         case "\\":
-            return parseEscape(inClass: false).map { .set($0) }
+            return parseEscape(inClass: false).map { .set($0.normalized()) }
         case "^":
             return .startOfText
         case "$":
@@ -166,7 +207,7 @@ struct IRegexpParser {
         case "*", "+", "?", "{", "}", "]", ")", "|":
             return nil
         default:
-            return .set(Self.single(c.value))
+            return .set(Self.single(c.value).normalized())
         }
     }
 
@@ -189,11 +230,13 @@ struct IRegexpParser {
         case "p", "P":
             guard peek == "{" else { return nil }
             pos += 1
+            // Category names are one or two ASCII letters. Count scalars,
+            // not characters: combining marks would join one character.
             var name = ""
             while let c = peek, c != "}" {
+                guard c.isASCII, name.unicodeScalars.count < 2 else { return nil }
                 name.unicodeScalars.append(c)
                 pos += 1
-                if name.count > 2 { return nil }
             }
             guard peek == "}", let cats = Self.categories(named: name) else { return nil }
             pos += 1

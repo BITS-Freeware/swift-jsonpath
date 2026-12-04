@@ -29,12 +29,16 @@ enum IRegexp {
 
     private final class Cache: @unchecked Sendable {
         private let lock = NSLock()
-        private var entries: [String: IRegexpProgram?] = [:]
+        // Keyed by UTF-8 bytes, not `String`: Swift string equality is
+        // canonical equivalence, and canonically equivalent patterns such
+        // as "\u{E9}" and "e\u{301}" match different scalars.
+        private var entries: [[UInt8]: IRegexpProgram?] = [:]
         private let limit = 256
 
         func program(for pattern: String) -> IRegexpProgram? {
+            let key = Array(pattern.utf8)
             lock.lock()
-            if let hit = entries[pattern] {
+            if let hit = entries[key] {
                 lock.unlock()
                 return hit
             }
@@ -42,7 +46,7 @@ enum IRegexp {
             let built = IRegexpParser.parse(pattern).flatMap(IRegexpProgram.compile)
             lock.lock()
             if entries.count >= limit { entries.removeAll() }
-            entries[pattern] = .some(built)
+            entries[key] = .some(built)
             lock.unlock()
             return built
         }

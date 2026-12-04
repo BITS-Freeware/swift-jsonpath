@@ -107,6 +107,30 @@ final class HostileInputTests: XCTestCase {
         XCTAssertFalse(IRegexp.isValid("((((a{1000}){1000}){1000}){1000})"))
     }
 
+    func testLongPropertyNameIsRejectedQuickly() {
+        // Combining marks after `\p{L` used to be counted as part of one
+        // character, so the name check never stopped and cost grew with
+        // the square of the pattern length.
+        let p = "\\p{L" + String(repeating: "\u{301}", count: 20_000) + "}"
+        let start = Date()
+        XCTAssertFalse(IRegexp.isValid(p))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+
+    func testLargeCharacterClassesCostLittlePerCharacter() {
+        // A class with thousands of members, repeated, used to be scanned
+        // member by member for every live state and every input character.
+        let cats = String(repeating: "\\p{Ll}", count: 2000) + "\\p{Lu}"
+        var ranges = ""
+        for v in 0x4E00..<0x55D0 { ranges.unicodeScalars.append(Unicode.Scalar(v)!) }
+        let start = Date()
+        XCTAssertFalse(IRegexp.search(String(repeating: "A", count: 300), pattern: "[\(cats)]{300}b"))
+        XCTAssertTrue(IRegexp.search(String(repeating: "A", count: 300), pattern: "[\(cats)]{300}"))
+        XCTAssertFalse(IRegexp.search(String(repeating: "\u{55CF}", count: 300), pattern: "[\(ranges)]{300}b"))
+        XCTAssertTrue(IRegexp.search(String(repeating: "\u{55CF}", count: 300), pattern: "[\(ranges)]{300}"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
+
     // MARK: Numbers
 
     func testNonASCIIDigitsAreRejectedInNumbers() {
