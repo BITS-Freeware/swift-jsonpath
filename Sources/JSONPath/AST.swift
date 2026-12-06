@@ -6,7 +6,7 @@
 // evaluated until M3 and later.
 
 /// A parsed JSONPath query.
-public struct Query {
+public struct Query: Sendable {
     /// The original source text.
     public let source: String
     /// The parsed segments, in order.
@@ -17,18 +17,32 @@ public struct Query {
         self.segments = segments
     }
 
-    /// Parses `source` into a query.
+    /// The default limit on nesting inside a query (parenthesised
+    /// groups, nested filter queries, function calls and array/object
+    /// literals).
+    public static let defaultMaxNestingDepth = 256
+
+    /// Parses `source` into a query, with the default nesting limit.
     ///
     /// - Throws: `QueryError` if the source is not a valid query.
     public init(_ source: String) throws {
-        var parser = QueryParser(source)
+        try self.init(source, maxNestingDepth: Query.defaultMaxNestingDepth)
+    }
+
+    /// Parses `source` into a query.
+    ///
+    /// - Parameter maxNestingDepth: how deeply the query may nest before
+    ///   parsing fails with `QueryError.nestingTooDeep`.
+    /// - Throws: `QueryError` if the source is not a valid query.
+    public init(_ source: String, maxNestingDepth: Int) throws {
+        var parser = QueryParser(source, maxNestingDepth: maxNestingDepth)
         self = try parser.parse()
     }
 }
 
 /// One segment: a child (`.` / `[...]`) or descendant (`..`) segment.
-public struct Segment {
-    public enum Kind {
+public struct Segment: Sendable {
+    public enum Kind: Sendable {
         case child
         case descendant
     }
@@ -39,7 +53,7 @@ public struct Segment {
 }
 
 /// A single selector.
-public indirect enum Selector {
+public indirect enum Selector: Sendable {
     /// A name selector: a string literal (or bare-name shorthand).
     case name(String)
     /// The wildcard selector `*`.
@@ -53,7 +67,7 @@ public indirect enum Selector {
 }
 
 /// A filter expression (the logical expression inside `[? ... ]`).
-public indirect enum FilterExpr {
+public indirect enum FilterExpr: Sendable {
     /// A logical NOT applied to a sub-expression.
     case not(FilterExpr)
     /// A logical AND of two sub-expressions.
@@ -69,12 +83,12 @@ public indirect enum FilterExpr {
 }
 
 /// A comparison operator.
-public enum ComparisonOp: Equatable {
+public enum ComparisonOp: Equatable, Sendable {
     case equal, notEqual, less, lessEqual, greater, greaterEqual
 }
 
 /// The two sides of a comparison.
-public indirect enum Comparable {
+public indirect enum Comparable: Sendable {
     /// A JSON literal.
     case literal(Literal)
     /// A singular query (relative or absolute).
@@ -84,7 +98,7 @@ public indirect enum Comparable {
 }
 
 /// A JSON literal usable in a filter.
-public enum Literal {
+public enum Literal: Sendable {
     case number(Number)
     case string(String)
     case bool(Bool)
@@ -99,7 +113,7 @@ extension Literal: Equatable {
         case (.number(let a), .number(let b)):
             return a == b
         case (.string(let a), .string(let b)):
-            return a == b
+            return a.hasSameScalars(as: b)
         case (.bool(let a), .bool(let b)):
             return a == b
         case (.null, .null):
@@ -112,7 +126,7 @@ extension Literal: Equatable {
             // RFC 9535 2.3.5.2.2: objects are equal when they have
             // the same members in the same order.
             guard a.count == b.count else { return false }
-            for (x, y) in zip(a, b) where x.0 != y.0 || x.1 != y.1 { return false }
+            for (x, y) in zip(a, b) where !x.0.hasSameScalars(as: y.0) || x.1 != y.1 { return false }
             return true
         default:
             return false
@@ -121,8 +135,8 @@ extension Literal: Equatable {
 }
 
 /// A query reference inside a filter: relative (`@`) or absolute (`$`).
-public struct QueryRef {
-    public enum Root {
+public struct QueryRef: Sendable {
+    public enum Root: Sendable {
         case current   // @
         case root      // $
     }
@@ -134,7 +148,7 @@ public struct QueryRef {
 }
 
 /// A function call: `name(args)`.
-public struct FunctionCall {
+public struct FunctionCall: Sendable {
     public let name: String
     /// The arguments, in order.
     public let arguments: [FunctionArgument]
@@ -142,7 +156,7 @@ public struct FunctionCall {
 
 /// A function argument: a literal, a query, a logical expression, or
 /// a nested function call.
-public indirect enum FunctionArgument {
+public indirect enum FunctionArgument: Sendable {
     case literal(Literal)
     case query(QueryRef)
     case logical(FilterExpr)
@@ -150,7 +164,7 @@ public indirect enum FunctionArgument {
 }
 
 /// Errors thrown while parsing a query.
-public enum QueryError: Error, Equatable {
+public enum QueryError: Error, Equatable, Sendable {
     /// The source is empty.
     case emptyQuery
     /// The source does not start with the root identifier `$`.
@@ -173,4 +187,6 @@ public enum QueryError: Error, Equatable {
     case nonSingular(position: Int)
     /// A feature that is not implemented yet.
     case notImplemented
+    /// The query nests deeper than the parser's limit, at `position`.
+    case nestingTooDeep(position: Int)
 }

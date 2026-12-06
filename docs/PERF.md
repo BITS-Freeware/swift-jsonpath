@@ -18,7 +18,7 @@ run on the same machine, not against the absolute value.
 - **Iterations.** Each query is evaluated 10,000 times. The first
   evaluation is a warm-up and is not timed.
 - **Build.** Release configuration (`swift build -c release`).
-- **Run.** `swift run -c release jsonpath-benchmark`, which is what
+- **Run.** `swift run -c release Benchmark`, which is what
   `scripts/check.sh` (full mode) and CI run.
 
 ## Results

@@ -12,8 +12,8 @@ number (recorded in `docs/PERF.md`), not a correctness check.
 ## Decision
 
 The benchmark accepts an optional iteration-count argument
-(`jsonpath-benchmark [N]`), defaulting to 10,000. `check.sh` full mode runs
-`jsonpath-benchmark 100` — a fast smoke test that exercises every query path
+(`Benchmark [N]`), defaulting to 10,000. `check.sh` full mode runs
+`Benchmark 100` — a fast smoke test that exercises every query path
 and the benchmark binary itself. The full 10,000-iteration measurement is
 produced by running the binary with no argument, and its results are what
 `docs/PERF.md` records.

@@ -9,37 +9,50 @@ extension QueryParser {
     }
 
     mutating func parseLogicalOr() throws -> FilterExpr {
-        var left = try parseLogicalAnd()
+        var operands = [try parseLogicalAnd()]
         while true {
             skipWhitespace()
             if pos + 1 < chars.count && chars[pos] == "|" && chars[pos + 1] == "|" {
                 pos += 2
-                let right = try parseLogicalAnd()
-                left = .or(left, right)
+                operands.append(try parseLogicalAnd())
             } else {
                 break
             }
         }
-        return left
+        return Self.balanced(operands[...], FilterExpr.or)
     }
 
     mutating func parseLogicalAnd() throws -> FilterExpr {
-        var left = try parseBasicExpr()
+        var operands = [try parseBasicExpr()]
         while true {
             skipWhitespace()
             if pos + 1 < chars.count && chars[pos] == "&" && chars[pos + 1] == "&" {
                 pos += 2
-                let right = try parseBasicExpr()
-                left = .and(left, right)
+                operands.append(try parseBasicExpr())
             } else {
                 break
             }
         }
-        return left
+        return Self.balanced(operands[...], FilterExpr.and)
+    }
+
+    /// Joins `a || b || c ...` (or `&&`) into a balanced tree. Both
+    /// operators are associative and side-effect free, so the shape does
+    /// not change the result, but a left-leaning tree of a long chain was
+    /// as deep as the chain and overflowed the stack when evaluated.
+    static func balanced(
+        _ items: ArraySlice<FilterExpr>,
+        _ join: (FilterExpr, FilterExpr) -> FilterExpr
+    ) -> FilterExpr {
+        if items.count == 1 { return items[items.startIndex] }
+        let mid = items.startIndex + items.count / 2
+        return join(balanced(items[..<mid], join), balanced(items[mid...], join))
     }
 
     /// Parse a basic expression: paren-expr, comparison-expr, or test-expr.
     mutating func parseBasicExpr() throws -> FilterExpr {
+        try enterNesting()
+        defer { depth -= 1 }
         var negated = false
         skipWhitespace()
         if pos < chars.count && chars[pos] == "!" {
@@ -101,7 +114,7 @@ extension QueryParser {
     mutating func parseComparisonOp() throws -> ComparisonOp? {
         skipWhitespace()
         if pos + 1 < chars.count {
-            let two = String(chars[pos..<pos+2])
+            let two = String(scalars: chars[pos..<pos+2])
             switch two {
             case "==": pos += 2; return .equal
             case "!=": pos += 2; return .notEqual
@@ -152,7 +165,7 @@ extension QueryParser {
         case "{":
             return .literal(.object(try parseObjectLiteral()))
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 return .literal(try parseNumberLiteral())
             }
             if isFunctionNameStart(chars[pos]) {
@@ -195,7 +208,7 @@ extension QueryParser {
         case "{":
             return .literal(.object(try parseObjectLiteral()))
         default:
-            if chars[pos].isNumber {
+            if chars[pos].isASCIIDigit {
                 return .literal(try parseNumberLiteral())
             }
             if isFunctionNameStart(chars[pos]) {
@@ -206,104 +219,6 @@ extension QueryParser {
         }
     }
 
-    /// Parse a JSON array literal: `[elem, elem, ...]`.
-    mutating func parseArrayLiteral() throws -> [Literal] {
-        // pos is at `[`
-        pos += 1
-        skipWhitespace()
-        if pos < chars.count && chars[pos] == "]" {
-            pos += 1
-            return []
-        }
-        var elements: [Literal] = []
-        while true {
-            skipWhitespace()
-            elements.append(try parseLiteralValue())
-            skipWhitespace()
-            guard pos < chars.count else {
-                throw QueryError.unexpected(position: pos, got: "end of input")
-            }
-            if chars[pos] == "," {
-                pos += 1
-            } else if chars[pos] == "]" {
-                pos += 1
-                return elements
-            } else {
-                throw QueryError.unexpected(position: pos, got: String(chars[pos]))
-            }
-        }
-    }
-
-    /// Parse a JSON object literal: `{"key": value, ...}`.
-    mutating func parseObjectLiteral() throws -> [(String, Literal)] {
-        // pos is at `{`
-        pos += 1
-        skipWhitespace()
-        if pos < chars.count && chars[pos] == "}" {
-            pos += 1
-            return []
-        }
-        var members: [(String, Literal)] = []
-        while true {
-            skipWhitespace()
-            guard pos < chars.count && (chars[pos] == "\"" || chars[pos] == "'") else {
-                throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
-            }
-            let key = try parseStringLiteral()
-            skipWhitespace()
-            guard pos < chars.count && chars[pos] == ":" else {
-                throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
-            }
-            pos += 1
-            skipWhitespace()
-            let value = try parseLiteralValue()
-            members.append((key, value))
-            skipWhitespace()
-            guard pos < chars.count else {
-                throw QueryError.unexpected(position: pos, got: "end of input")
-            }
-            if chars[pos] == "," {
-                pos += 1
-            } else if chars[pos] == "}" {
-                pos += 1
-                return members
-            } else {
-                throw QueryError.unexpected(position: pos, got: String(chars[pos]))
-            }
-        }
-    }
-
-    /// Parse a single JSON literal value (any kind, including nested arrays/objects).
-    mutating func parseLiteralValue() throws -> Literal {
-        skipWhitespace()
-        guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
-        }
-        switch chars[pos] {
-        case "\"", "'":
-            return .string(try parseStringLiteral())
-        case "t":
-            try matchKeyword("true")
-            return .bool(true)
-        case "f":
-            try matchKeyword("false")
-            return .bool(false)
-        case "n":
-            try matchKeyword("null")
-            return .null
-        case "-":
-            return try parseNumberLiteral()
-        case "[":
-            return .array(try parseArrayLiteral())
-        case "{":
-            return .object(try parseObjectLiteral())
-        default:
-            if chars[pos].isNumber {
-                return try parseNumberLiteral()
-            }
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
-        }
-    }
 
     /// Validate that a query is a valid comparable (literal, singular-query, or function-expr).
     func validateComparable(_ comp: Comparable, at position: Int) throws {

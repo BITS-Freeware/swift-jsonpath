@@ -8,7 +8,7 @@ import Foundation
 
 /// A single result node: a value and the normalized path of the node it
 /// names.
-public struct ResultNode {
+public struct ResultNode: Sendable {
     /// The value at the result location.
     public let value: Value
     /// The normalized path of the result location.
@@ -31,7 +31,7 @@ extension Query {
     /// nodes in the order the query produces them.
     public func evaluate(in document: Value) throws -> [ResultNode] {
         var nodes: [ResultNode] = []
-        try evaluateSegments(segments, on: document, root: document, path: .root, into: &nodes)
+        try evaluateSegments(segments[...], on: document, root: document, path: .root, into: &nodes)
         return nodes
     }
 
@@ -46,8 +46,10 @@ extension Query {
     /// appending the resulting nodes to `out`. `root` is the document
     /// root, used to resolve absolute (`$`) queries inside filters.
     /// `path` is the normalized path of `start`.
+    /// `segments` is a slice so each level passes on its tail without
+    /// copying it.
     func evaluateSegments(
-        _ segments: [Segment],
+        _ segments: ArraySlice<Segment>,
         on start: Value,
         root: Value,
         path: NormalizedPath,
@@ -58,7 +60,7 @@ extension Query {
             out.append(ResultNode(value: start, path: path))
             return
         }
-        let (head, tail) = (segments[0], Array(segments.dropFirst()))
+        let (head, tail) = (segments[segments.startIndex], segments.dropFirst())
         let selected = try select(head, from: start, root: root, path: path)
         for (childPath, node) in selected {
             if tail.isEmpty {
@@ -183,7 +185,7 @@ extension Query {
     ) -> [(NormalizedPath, Value)] {
         guard case .object(let members) = value else { return [] }
         return members
-            .filter { $0.0 == name }
+            .filter { $0.0.hasSameScalars(as: name) }
             .map { (path.appending(.member(name)), $0.1) }
     }
 
