@@ -20,7 +20,11 @@ struct IRegexpProgram {
     /// Largest program the compiler will build; larger patterns (e.g.
     /// deeply nested counted repetitions) are treated as unusable.
     static let maxInstructions = 10_000
+    /// Largest number of compile steps; a backstop for nodes that emit no
+    /// instructions and so never reach `maxInstructions`.
+    static let maxCompileSteps = 1_000_000
 
+    private var compileSteps = 0
     var insts: [IRegexpInst] = []
     var sets: [IRegexpCharSet] = []
 
@@ -40,6 +44,8 @@ struct IRegexpProgram {
     }
 
     private mutating func emit(_ node: IRegexpNode) -> Bool {
+        compileSteps += 1
+        guard compileSteps <= Self.maxCompileSteps else { return false }
         switch node {
         case .empty:
             return true
@@ -69,7 +75,13 @@ struct IRegexpProgram {
             for j in jumps { insts[j] = .jump(insts.count) }
             return true
         case .repeated(let n, let min, let max):
-            for _ in 0..<min where !emit(n) { return false }
+            for _ in 0..<min {
+                let before = insts.count
+                guard emit(n) else { return false }
+                // A node that emits nothing (such as `()`) matches only the
+                // empty string, so repeating it changes nothing.
+                if insts.count == before { return true }
+            }
             if let max {
                 var splits: [Int] = []
                 for _ in 0..<(max - min) {

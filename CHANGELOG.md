@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   compiled patterns, so patterns such as `(a+)+$` can no longer hang.
   Large character classes and counted repetitions no longer multiply the
   per-character cost.
+- Compiling a pattern that repeats an empty group, such as
+  `((((){1000}){1000}){1000}){1000}`, no longer hangs: a repeated node that
+  emits nothing is compiled once, and compilation has a step budget.
 - A long flat chain of `||` or `&&` operands (100,000) no longer overflows
   the stack during evaluation, and long segment lists over wide documents
   no longer cost segments x nodes.

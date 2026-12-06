@@ -130,6 +130,18 @@ final class HostileInputTests: XCTestCase {
         XCTAssertFalse(IRegexp.isValid("((((a{1000}){1000}){1000}){1000})"))
     }
 
+    func testNestedRepetitionOfEmptyGroupCompilesQuickly() {
+        // `()` emits no instructions, so the instruction cap alone never
+        // stopped `((((){1000}){1000}){1000}){1000}`: about 10^12 compile steps.
+        let p = "((((){1000}){1000}){1000}){1000}"
+        let start = Date()
+        XCTAssertTrue(IRegexp.isValid(p))
+        XCTAssertTrue(IRegexp.fullMatch("", pattern: p))
+        XCTAssertFalse(IRegexp.fullMatch("a", pattern: p))
+        XCTAssertTrue(IRegexp.fullMatch("ab", pattern: "a((){1000}){1000}b"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4)
+    }
+
     func testLargeCountedRepetitionIsBounded() {
         // Up to 9,000 live states for every input character: matching is
         // O(input x program), so a big program over a long string is the
