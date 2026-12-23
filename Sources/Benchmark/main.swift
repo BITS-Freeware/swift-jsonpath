@@ -11,9 +11,9 @@ import JSONPath
 // MARK: - Document generation
 
 /// Builds a JSON document of roughly the target size.
-func makeDocument(targetBytes: Int) -> Value {
+func makeDocument(targetBytes: Int) -> JSONValue {
     var rng = SplitMix64(seed: 0x5EED)
-    var items: [Value] = []
+    var items: [JSONValue] = []
     var total = 0
     while total < targetBytes {
         let id = items.count
@@ -24,7 +24,7 @@ func makeDocument(targetBytes: Int) -> Value {
         let score = Double(Int(rng.next() % 1000)) / 10.0
         let active = rng.next() % 2 == 0
         let region = ["north", "south", "east", "west"][Int(rng.next() % 4)]
-        let item: Value = .object([
+        let item: JSONValue = .object([
             ("id", .number(.init(.int(Int64(id))))),
             ("name", .string(name)),
             ("price", .number(.init(.double(price)))),
@@ -98,7 +98,7 @@ do {
     print("|---|---:|---:|")
 
     for query in benchmarkQueries {
-        let parsed = try Query(query.source)
+        let parsed = try JSONPathQuery(query.source)
         // Warm up once so the first timed run is not cold.
         _ = try parsed.evaluate(in: document)
         let start = Date()

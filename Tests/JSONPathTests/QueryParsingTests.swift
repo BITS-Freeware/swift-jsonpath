@@ -6,34 +6,34 @@ final class QueryParsingTests: XCTestCase {
     // MARK: - Root identifier
 
     func testRootOnly() throws {
-        let q = try Query("$")
+        let q = try JSONPathQuery("$")
         XCTAssertEqual(q.segments.count, 0)
     }
 
     func testMissingRoot() {
-        XCTAssertThrowsError(try Query(".a")) {
-            XCTAssertEqual($0 as? QueryError, .missingRoot)
+        XCTAssertThrowsError(try JSONPathQuery(".a")) {
+            XCTAssertEqual($0 as? JSONPathError, .missingRoot)
         }
     }
 
     func testEmptyQuery() {
-        XCTAssertThrowsError(try Query("")) {
-            XCTAssertEqual($0 as? QueryError, .emptyQuery)
+        XCTAssertThrowsError(try JSONPathQuery("")) {
+            XCTAssertEqual($0 as? JSONPathError, .emptyQuery)
         }
     }
 
     func testRepeatedRootIsRejected() {
-        XCTAssertThrowsError(try Query("$$"))
+        XCTAssertThrowsError(try JSONPathQuery("$$"))
     }
 
     func testRootFollowedByNumberIsRejected() {
-        XCTAssertThrowsError(try Query("$1"))
+        XCTAssertThrowsError(try JSONPathQuery("$1"))
     }
 
     // MARK: - Child segments
 
     func testChildNameShorthand() throws {
-        let q = try Query("$.a")
+        let q = try JSONPathQuery("$.a")
         XCTAssertEqual(q.segments.count, 1)
         XCTAssertEqual(q.segments[0].kind, .child)
         XCTAssertEqual(q.segments[0].selectors.count, 1)
@@ -44,7 +44,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testChildWildcard() throws {
-        let q = try Query("$.*")
+        let q = try JSONPathQuery("$.*")
         XCTAssertEqual(q.segments.count, 1)
         XCTAssertEqual(q.segments[0].kind, .child)
         guard case .wildcard = q.segments[0].selectors[0] else {
@@ -53,7 +53,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testChildBracketedName() throws {
-        let q = try Query("$['a']")
+        let q = try JSONPathQuery("$['a']")
         XCTAssertEqual(q.segments.count, 1)
         XCTAssertEqual(q.segments[0].kind, .child)
         guard case .name(let n) = q.segments[0].selectors[0] else {
@@ -63,7 +63,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testChildBracketedDoubleQuotedName() throws {
-        let q = try Query("$[\"a\"]")
+        let q = try JSONPathQuery("$[\"a\"]")
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
         }
@@ -71,30 +71,30 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testChildMultipleSelectors() throws {
-        let q = try Query("$['a','b']")
+        let q = try JSONPathQuery("$['a','b']")
         XCTAssertEqual(q.segments[0].selectors.count, 2)
     }
 
     func testChildSelectorLeadingCommaRejected() {
-        XCTAssertThrowsError(try Query("$[,'a']"))
+        XCTAssertThrowsError(try JSONPathQuery("$[,'a']"))
     }
 
     func testChildSelectorTrailingCommaRejected() {
-        XCTAssertThrowsError(try Query("$['a',]"))
+        XCTAssertThrowsError(try JSONPathQuery("$['a',]"))
     }
 
     func testChildSelectorSpaceInsteadOfCommaRejected() {
-        XCTAssertThrowsError(try Query("$['a' 'b']"))
+        XCTAssertThrowsError(try JSONPathQuery("$['a' 'b']"))
     }
 
     func testChildUnclosedBracketRejected() {
-        XCTAssertThrowsError(try Query("$['a'"))
+        XCTAssertThrowsError(try JSONPathQuery("$['a'"))
     }
 
     // MARK: - Descendant segments
 
     func testDescendantName() throws {
-        let q = try Query("$..a")
+        let q = try JSONPathQuery("$..a")
         XCTAssertEqual(q.segments.count, 1)
         XCTAssertEqual(q.segments[0].kind, .descendant)
         guard case .name(let n) = q.segments[0].selectors[0] else {
@@ -104,7 +104,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testDescendantWildcard() throws {
-        let q = try Query("$..*")
+        let q = try JSONPathQuery("$..*")
         XCTAssertEqual(q.segments[0].kind, .descendant)
         guard case .wildcard = q.segments[0].selectors[0] else {
             return XCTFail("expected wildcard")
@@ -112,7 +112,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testDescendantBracketed() throws {
-        let q = try Query("$..['a']")
+        let q = try JSONPathQuery("$..['a']")
         XCTAssertEqual(q.segments[0].kind, .descendant)
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
@@ -122,13 +122,13 @@ final class QueryParsingTests: XCTestCase {
 
     func testBaldDescendantRejected() {
         // `..` with no selector is invalid
-        XCTAssertThrowsError(try Query("$.."))
+        XCTAssertThrowsError(try JSONPathQuery("$.."))
     }
 
     // MARK: - Name selectors and escapes
 
     func testNameShorthandUnicode() throws {
-        let q = try Query("$.☺")
+        let q = try JSONPathQuery("$.☺")
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
         }
@@ -136,7 +136,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testNameShorthandSupplementaryPlane() throws {
-        let q = try Query("$.😀")
+        let q = try JSONPathQuery("$.😀")
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
         }
@@ -144,7 +144,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testNameShorthandUnderscore() throws {
-        let q = try Query("$._")
+        let q = try JSONPathQuery("$._")
         // `_` is a valid name character
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
@@ -154,16 +154,16 @@ final class QueryParsingTests: XCTestCase {
 
     func testNameShorthandHyphenRejected() {
         // `-` is not a valid name shorthand character
-        XCTAssertThrowsError(try Query(".$-"))
+        XCTAssertThrowsError(try JSONPathQuery(".$-"))
     }
 
     func testNameShorthandNumberRejected() {
         // A bare number is an index, not a name
-        XCTAssertThrowsError(try Query(".$1"))
+        XCTAssertThrowsError(try JSONPathQuery(".$1"))
     }
 
     func testQuotedNameWithEscapes() throws {
-        let q = try Query("$['a\\nb']")
+        let q = try JSONPathQuery("$['a\\nb']")
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
         }
@@ -171,7 +171,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testQuotedNameWithUnicodeEscape() throws {
-        let q = try Query("$['\\u0041']")
+        let q = try JSONPathQuery("$['\\u0041']")
         guard case .name(let n) = q.segments[0].selectors[0] else {
             return XCTFail("expected name")
         }
@@ -179,21 +179,21 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testQuotedNameWithInvalidEscapeRejected() {
-        XCTAssertThrowsError(try Query("$['\\q']"))
+        XCTAssertThrowsError(try JSONPathQuery("$['\\q']"))
     }
 
     func testQuotedNameWithInvalidUnicodeEscapeRejected() {
-        XCTAssertThrowsError(try Query("$['\\uZZZZ']"))
+        XCTAssertThrowsError(try JSONPathQuery("$['\\uZZZZ']"))
     }
 
     func testUnterminatedStringRejected() {
-        XCTAssertThrowsError(try Query("$['abc"))
+        XCTAssertThrowsError(try JSONPathQuery("$['abc"))
     }
 
     // MARK: - Index selectors
 
     func testIndexZero() throws {
-        let q = try Query("$[0]")
+        let q = try JSONPathQuery("$[0]")
         guard case .index(let i) = q.segments[0].selectors[0] else {
             return XCTFail("expected index")
         }
@@ -201,7 +201,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testIndexPositive() throws {
-        let q = try Query("$[42]")
+        let q = try JSONPathQuery("$[42]")
         guard case .index(let i) = q.segments[0].selectors[0] else {
             return XCTFail("expected index")
         }
@@ -209,7 +209,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testIndexNegative() throws {
-        let q = try Query("$[-1]")
+        let q = try JSONPathQuery("$[-1]")
         guard case .index(let i) = q.segments[0].selectors[0] else {
             return XCTFail("expected index")
         }
@@ -217,21 +217,21 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testIndexLeadingZeroRejected() {
-        XCTAssertThrowsError(try Query("$[01]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[01]"))
     }
 
     func testIndexNegativeZeroRejected() {
-        XCTAssertThrowsError(try Query("$[-0]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[-0]"))
     }
 
     func testIndexOutOfRangeRejected() {
         // 2^53 is outside the I-JSON range
-        XCTAssertThrowsError(try Query("$[9007199254740993]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[9007199254740993]"))
     }
 
     func testIndexAtMaxRange() throws {
         // 2^53 - 1 is the max I-JSON integer
-        let q = try Query("$[9007199254740991]")
+        let q = try JSONPathQuery("$[9007199254740991]")
         guard case .index(let i) = q.segments[0].selectors[0] else {
             return XCTFail("expected index")
         }
@@ -240,7 +240,7 @@ final class QueryParsingTests: XCTestCase {
 
     func testIndexAtMinRange() throws {
         // -(2^53) + 1 is the min I-JSON integer
-        let q = try Query("$[-9007199254740991]")
+        let q = try JSONPathQuery("$[-9007199254740991]")
         guard case .index(let i) = q.segments[0].selectors[0] else {
             return XCTFail("expected index")
         }
@@ -250,7 +250,7 @@ final class QueryParsingTests: XCTestCase {
     // MARK: - Slice selectors
 
     func testSliceAll() throws {
-        let q = try Query("$[::]")
+        let q = try JSONPathQuery("$[::]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -260,7 +260,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testSliceStartOnly() throws {
-        let q = try Query("$[1:]")
+        let q = try JSONPathQuery("$[1:]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -270,7 +270,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testSliceStartEnd() throws {
-        let q = try Query("$[1:5]")
+        let q = try JSONPathQuery("$[1:5]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -280,7 +280,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testSliceFull() throws {
-        let q = try Query("$[1:10:2]")
+        let q = try JSONPathQuery("$[1:10:2]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -290,7 +290,7 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testSliceNegativeStep() throws {
-        let q = try Query("$[10:1:-2]")
+        let q = try JSONPathQuery("$[10:1:-2]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -302,7 +302,7 @@ final class QueryParsingTests: XCTestCase {
     func testSliceZeroStepIsParsed() throws {
         // A zero step is a valid slice (it selects nothing); the empty
         // result is an evaluation concern (M3), not a parse error.
-        let q = try Query("$[1:2:0]")
+        let q = try JSONPathQuery("$[1:2:0]")
         guard case .slice(let s, let e, let st) = q.segments[0].selectors[0] else {
             return XCTFail("expected slice")
         }
@@ -312,108 +312,108 @@ final class QueryParsingTests: XCTestCase {
     }
 
     func testSliceLeadingZeroRejected() {
-        XCTAssertThrowsError(try Query("$[01:]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[01:]"))
     }
 
     func testSliceNegativeZeroRejected() {
-        XCTAssertThrowsError(try Query("$[-0:]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[-0:]"))
     }
 
     func testSliceOutOfRangeRejected() {
-        XCTAssertThrowsError(try Query("$[9007199254740993:]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[9007199254740993:]"))
     }
 
     func testSliceStartOutOfRangeRejected() {
         // The I-JSON range applies to a slice start, not only a plain index.
-        XCTAssertThrowsError(try Query("$[9007199254740993::]"))
-        XCTAssertThrowsError(try Query("$[-9007199254740993::]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[9007199254740993::]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[-9007199254740993::]"))
     }
 
     func testSliceStartBoundaryAccepted() {
         // The I-JSON boundaries themselves are valid slice starts.
-        XCTAssertNoThrow(try Query("$[9007199254740991::]"))
-        XCTAssertNoThrow(try Query("$[-9007199254740991::]"))
+        XCTAssertNoThrow(try JSONPathQuery("$[9007199254740991::]"))
+        XCTAssertNoThrow(try JSONPathQuery("$[-9007199254740991::]"))
     }
 
     // MARK: - Filter selectors
 
     func testFilterExists() throws {
-        let q = try Query("$[?@.a]")
+        let q = try JSONPathQuery("$[?@.a]")
         guard case .filter = q.segments[0].selectors[0] else {
             return XCTFail("expected filter")
         }
     }
 
     func testFilterComparison() throws {
-        let q = try Query("$[?@.a==1]")
+        let q = try JSONPathQuery("$[?@.a==1]")
         guard case .filter = q.segments[0].selectors[0] else {
             return XCTFail("expected filter")
         }
     }
 
     func testFilterLogicalAnd() throws {
-        let q = try Query("$[?@.a==1 && @.b==2]")
+        let q = try JSONPathQuery("$[?@.a==1 && @.b==2]")
         guard case .filter = q.segments[0].selectors[0] else {
             return XCTFail("expected filter")
         }
     }
 
     func testFilterLogicalOr() throws {
-        let q = try Query("$[?@.a==1 || @.b==2]")
+        let q = try JSONPathQuery("$[?@.a==1 || @.b==2]")
         guard case .filter = q.segments[0].selectors[0] else {
             return XCTFail("expected filter")
         }
     }
 
     func testFilterNot() throws {
-        let q = try Query("$[?!@.a]")
+        let q = try JSONPathQuery("$[?!@.a]")
         guard case .filter = q.segments[0].selectors[0] else {
             return XCTFail("expected filter")
         }
     }
 
     func testFilterEmptyRejected() {
-        XCTAssertThrowsError(try Query("$[?]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[?]"))
     }
 
     func testFilterNonSingularQueryRejected() {
         // `@.*` is non-singular
-        XCTAssertThrowsError(try Query("$[?@.*==1]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[?@.*==1]"))
     }
 
     func testFilterDescendantQueryRejected() {
         // A descendant segment (`@..a`) can match values at any depth, so it
         // is non-singular and cannot be compared.
-        XCTAssertThrowsError(try Query("$[?@..a==1]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[?@..a==1]"))
     }
 
     func testFilterSingularQueryAccepted() {
         // A single child name segment is singular and may be compared.
-        XCTAssertNoThrow(try Query("$[?@.a==1]"))
-        XCTAssertNoThrow(try Query("$[?@[0]==1]"))
+        XCTAssertNoThrow(try JSONPathQuery("$[?@.a==1]"))
+        XCTAssertNoThrow(try JSONPathQuery("$[?@[0]==1]"))
     }
 
     // MARK: - Whitespace
 
     func testNoLeadingWhitespace() {
-        XCTAssertThrowsError(try Query(" $"))
+        XCTAssertThrowsError(try JSONPathQuery(" $"))
     }
 
     func testNoTrailingWhitespace() {
-        XCTAssertThrowsError(try Query("$ "))
+        XCTAssertThrowsError(try JSONPathQuery("$ "))
     }
 
     func testNoWhitespaceInShorthand() {
-        XCTAssertThrowsError(try Query("$. a"))
+        XCTAssertThrowsError(try JSONPathQuery("$. a"))
     }
 
     // MARK: - Error positions
 
     func testErrorPositionIsCarried() {
         do {
-            _ = try Query("$[01]")
+            _ = try JSONPathQuery("$[01]")
             XCTFail("expected throw")
-        } catch let error as QueryError {
+        } catch let error as JSONPathError {
             // The error should carry a position
             switch error {
             case .unexpected(let pos, _):

@@ -40,8 +40,8 @@ extension QueryParser {
     /// Checks that `call` is well-typed and has a result of type `expected`:
     /// `.logical` where it is a test by itself, `.value` in a comparison or
     /// as an argument of another function.
-    func validateFunction(_ call: FunctionCall, returns expected: FunctionType, at position: Int) throws {
-        func fail(_ reason: String) -> QueryError {
+    func validateFunction(_ call: JSONPathQuery.FunctionCall, returns expected: FunctionType, at position: Int) throws {
+        func fail(_ reason: String) -> JSONPathError {
             .invalidFunction(position: position, reason: reason)
         }
         guard let function = FunctionName(rawValue: call.name) else {

@@ -21,7 +21,7 @@ struct QueryParser {
     /// How many filter queries were parsed, to number them.
     var queryCount = 0
 
-    init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) {
+    init(_ source: String, maxNestingDepth: Int = JSONPathQuery.defaultMaxNestingDepth) {
         self.chars = Array(source.unicodeScalars)
         self.source = source
         self.maxNestingDepth = maxNestingDepth
@@ -33,22 +33,22 @@ struct QueryParser {
     mutating func enterNesting() throws {
         depth += 1
         if depth > maxNestingDepth {
-            throw QueryError.nestingTooDeep(position: pos)
+            throw JSONPathError.nestingTooDeep(position: pos)
         }
     }
 
     // MARK: Entry point
 
-    mutating func parse() throws -> Query {
+    mutating func parse() throws -> JSONPathQuery {
         guard pos < chars.count else {
-            throw QueryError.emptyQuery
+            throw JSONPathError.emptyQuery
         }
         guard chars[pos] == "$" else {
-            throw QueryError.missingRoot
+            throw JSONPathError.missingRoot
         }
         pos += 1
 
-        var segments: [Segment] = []
+        var segments: [JSONPathQuery.Segment] = []
         while pos < chars.count {
             // Whitespace is allowed between segments (and after the root),
             // but not at the end of the query.
@@ -56,37 +56,37 @@ struct QueryParser {
             if pos >= chars.count {
                 // We only reach here if there was trailing whitespace
                 // (the loop condition said pos < count before skipping).
-                throw QueryError.unexpected(position: pos, got: "end of input")
+                throw JSONPathError.unexpected(position: pos, got: "end of input")
             }
             let segment = try parseSegment()
             segments.append(segment)
         }
 
-        return Query(source: source, segments: segments)
+        return JSONPathQuery(source: source, segments: segments)
     }
 
     // MARK: Segment parsing
 
-    mutating func parseSegment() throws -> Segment {
+    mutating func parseSegment() throws -> JSONPathQuery.Segment {
         if pos + 1 < chars.count && chars[pos] == "." && chars[pos + 1] == "." {
             pos += 2
             let selectors = try parseDescendantSelector()
-            return Segment(kind: .descendant, selectors: selectors)
+            return JSONPathQuery.Segment(kind: .descendant, selectors: selectors)
         } else if pos < chars.count && chars[pos] == "." {
             pos += 1
             let selector = try parseDotSelector()
-            return Segment(kind: .child, selectors: [selector])
+            return JSONPathQuery.Segment(kind: .child, selectors: [selector])
         } else if pos < chars.count && chars[pos] == "[" {
             let selectors = try parseBracketedSelection()
-            return Segment(kind: .child, selectors: selectors)
+            return JSONPathQuery.Segment(kind: .child, selectors: selectors)
         } else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
     }
 
-    mutating func parseDotSelector() throws -> Selector {
+    mutating func parseDotSelector() throws -> JSONPathQuery.Selector {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
         if chars[pos] == "*" {
             pos += 1
@@ -96,9 +96,9 @@ struct QueryParser {
         return .name(name)
     }
 
-    mutating func parseDescendantSelector() throws -> [Selector] {
+    mutating func parseDescendantSelector() throws -> [JSONPathQuery.Selector] {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
         if chars[pos] == "*" {
             pos += 1
@@ -111,19 +111,19 @@ struct QueryParser {
         }
     }
 
-    mutating func parseBracketedSelection() throws -> [Selector] {
+    mutating func parseBracketedSelection() throws -> [JSONPathQuery.Selector] {
         try enterNesting()
         defer { depth -= 1 }
         guard pos < chars.count && chars[pos] == "[" else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
         pos += 1
 
-        var selectors: [Selector] = []
+        var selectors: [JSONPathQuery.Selector] = []
         skipWhitespace()
 
         if pos < chars.count && chars[pos] == "]" {
-            throw QueryError.unexpected(position: pos, got: "]")
+            throw JSONPathError.unexpected(position: pos, got: "]")
         }
 
         while true {
@@ -131,7 +131,7 @@ struct QueryParser {
             selectors.append(selector)
             skipWhitespace()
             guard pos < chars.count else {
-                throw QueryError.unexpected(position: pos, got: "end of input")
+                throw JSONPathError.unexpected(position: pos, got: "end of input")
             }
             if chars[pos] == "," {
                 pos += 1
@@ -140,16 +140,16 @@ struct QueryParser {
                 pos += 1
                 break
             } else {
-                throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+                throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
             }
         }
 
         return selectors
     }
 
-    mutating func parseSelector() throws -> Selector {
+    mutating func parseSelector() throws -> JSONPathQuery.Selector {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
 
         switch chars[pos] {
@@ -170,17 +170,17 @@ struct QueryParser {
             if chars[pos].isASCIIDigit {
                 return try parseIndexOrSlice()
             }
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+            throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
         }
     }
 
     /// Parses `start:end:step`, with every part optional, or a single index.
-    mutating func parseIndexOrSlice() throws -> Selector {
+    mutating func parseIndexOrSlice() throws -> JSONPathQuery.Selector {
         let start = try parseOptionalInteger()
         skipWhitespace()
         guard pos < chars.count, chars[pos] == ":" else {
             guard let start else {
-                throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+                throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
             }
             return .index(start)
         }
@@ -205,13 +205,13 @@ struct QueryParser {
         while pos < chars.count, chars[pos].isASCIIDigit { pos += 1 }
         guard pos > firstDigit else {
             if pos == start { return nil }
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
         if chars[firstDigit] == "0", pos - start > 1 {
-            throw QueryError.invalidNumber(position: start)
+            throw JSONPathError.invalidNumber(position: start)
         }
         guard let value = Int64(String(scalars: chars[start..<pos])), value >= ijsonMin, value <= ijsonMax else {
-            throw QueryError.outOfRange(position: start)
+            throw JSONPathError.outOfRange(position: start)
         }
         return value
     }

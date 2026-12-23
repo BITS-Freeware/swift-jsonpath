@@ -10,26 +10,26 @@ final class ScalarEqualityTests: XCTestCase {
     let decomposed = "e\u{301}"
 
     func testStringValuesCompareByScalars() {
-        XCTAssertNotEqual(Value.string(precomposed), Value.string(decomposed))
-        XCTAssertEqual(Value.string(decomposed), Value.string("e\u{301}"))
+        XCTAssertNotEqual(JSONValue.string(precomposed), JSONValue.string(decomposed))
+        XCTAssertEqual(JSONValue.string(decomposed), JSONValue.string("e\u{301}"))
         XCTAssertNotEqual(
-            Value.object([(precomposed, .null)]),
-            Value.object([(decomposed, .null)])
+            JSONValue.object([(precomposed, .null)]),
+            JSONValue.object([(decomposed, .null)])
         )
     }
 
     func testNameSelectorDoesNotNormalize() throws {
-        let doc = Value.object([(decomposed, .bool(true))])
-        XCTAssertEqual(try Query("$['\(precomposed)']").values(in: doc), [])
-        XCTAssertEqual(try Query("$['\(decomposed)']").values(in: doc), [.bool(true)])
+        let doc = JSONValue.object([(decomposed, .bool(true))])
+        XCTAssertEqual(try JSONPathQuery("$['\(precomposed)']").values(in: doc), [])
+        XCTAssertEqual(try JSONPathQuery("$['\(decomposed)']").values(in: doc), [.bool(true)])
     }
 
     func testFilterComparisonDoesNotNormalize() throws {
-        let doc = Value.array([.string(precomposed), .string(decomposed)])
-        let eq = try Query("$[?@ == '\(decomposed)']").evaluate(in: doc)
+        let doc = JSONValue.array([.string(precomposed), .string(decomposed)])
+        let eq = try JSONPathQuery("$[?@ == '\(decomposed)']").evaluate(in: doc)
         XCTAssertEqual(eq.map(\.path.string), ["$[1]"])
         // `<=` must agree with `<` and `==`: U+00E9 sorts after "e".
-        let le = try Query("$[?@ <= '\(decomposed)']").evaluate(in: doc)
+        let le = try JSONPathQuery("$[?@ <= '\(decomposed)']").evaluate(in: doc)
         XCTAssertEqual(le.map(\.path.string), ["$[1]"])
     }
 
@@ -37,8 +37,8 @@ final class ScalarEqualityTests: XCTestCase {
         let doc = try JSONReader().parse("{\"\(precomposed)\":1,\"\(decomposed)\":2}")
         guard case .object(let members) = doc else { return XCTFail("not an object") }
         XCTAssertEqual(members.count, 2)
-        let one = Value.number(Number(.int(1)))
-        XCTAssertEqual(try Query("$['\(precomposed)']").values(in: doc), [one])
+        let one = JSONValue.number(JSONNumber(.int(1)))
+        XCTAssertEqual(try JSONPathQuery("$['\(precomposed)']").values(in: doc), [one])
         XCTAssertThrowsError(try JSONReader().parse("{\"\(decomposed)\":1,\"\(decomposed)\":2}"))
     }
 
@@ -46,7 +46,7 @@ final class ScalarEqualityTests: XCTestCase {
         let a = NormalizedPath(steps: [.member(precomposed)])
         let b = NormalizedPath(steps: [.member(decomposed)])
         XCTAssertNotEqual(a, b)
-        let doc = Value.object([(decomposed, .null)])
+        let doc = JSONValue.object([(decomposed, .null)])
         XCTAssertNil(a.value(in: doc))
         XCTAssertEqual(b.value(in: doc), .null)
     }

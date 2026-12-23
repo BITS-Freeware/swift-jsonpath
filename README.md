@@ -26,7 +26,7 @@ Linux. It passes all 738 cases of the JSONPath Compliance Test Suite.
 ```swift
 import JSONPath
 
-let document = try Value(data: Data(#"""
+let document = try JSONValue(data: Data(#"""
 {
   "store": {
     "book": [
@@ -37,7 +37,7 @@ let document = try Value(data: Data(#"""
 }
 """#.utf8))
 
-let query = try Query("$.store.book[*].title")
+let query = try JSONPathQuery("$.store.book[*].title")
 let titles = try query.values(in: document)   // [.string("A"), .string("B")]
 ```
 
@@ -57,27 +57,27 @@ let pairs = try query.nodes(in: document)
 
 ```swift
 // A filter with a comparison:
-let cheap = try Query("$.store.book[?(@.price < 10)]")
+let cheap = try JSONPathQuery("$.store.book[?(@.price < 10)]")
 let cheapBooks = try cheap.values(in: document)
 // [{ "title": "A", "price": 8.95 }]
 
 // A filter using the match function (I-Regexp):
-let startsA = try Query("$.store.book[?match(@.title, 'A.*')]")
+let startsA = try JSONPathQuery("$.store.book[?match(@.title, 'A.*')]")
 ```
 
-### Building a `Value`
+### Building a `JSONValue`
 
 ```swift
 // From JSON data (throws JSONError with byte offsets on bad input):
-let v1 = try Value(data: Data("[1, 2, 3]".utf8))
+let v1 = try JSONValue(data: Data("[1, 2, 3]".utf8))
 
 // From a JSONSerialization object (throws FoundationError for unsupported
 // types such as NSDate):
-let v2 = try Value(json: ["a": 1, "b": [true, false]])
+let v2 = try JSONValue(json: ["a": 1, "b": [true, false]])
 
 // From any Encodable:
 struct Point: Encodable { let x: Int; let y: Int }
-let v3 = try Value(encodable: Point(x: 1, y: 2))
+let v3 = try JSONValue(encodable: Point(x: 1, y: 2))
 ```
 
 ### Decoding a single result
@@ -85,11 +85,11 @@ let v3 = try Value(encodable: Point(x: 1, y: 2))
 ```swift
 struct Book: Decodable { let title: String; let price: Double }
 
-let one = try Query("$.store.book[0]").single(Book.self, in: document)
+let one = try JSONPathQuery("$.store.book[0]").single(Book.self, in: document)
 // one is a Book
 ```
 
-`single` throws `FoundationError(.resultCount)` when the query selects zero
+`single` throws `JSONBridgingError(.resultCount)` when the query selects zero
 or more than one node.
 
 ### Normalized paths
@@ -111,10 +111,10 @@ let data = JSONSerializer().data(for: document)
 
 ## Errors
 
-- `QueryError` — the query source is not a valid JSONPath query.
+- `JSONPathError` — the query source is not a valid JSONPath query.
 - `JSONError` — the JSON data is not valid JSON (carries line, column, and
   byte offset).
-- `FoundationError` — a Foundation bridge failure (`.unsupportedType` for a
+- `JSONBridgingError` — a Foundation bridge failure (`.unsupportedType` for a
   type `JSONSerialization` cannot write, `.resultCount` when `single` gets
   the wrong number of nodes).
 
@@ -124,10 +124,10 @@ MIT. See `LICENSE`.
 
 ## Limits and strictness
 
-- **Nesting depth.** Documents (`Value(data:maxDepth:)`, `JSONReader(maxDepth:)`)
+- **Nesting depth.** Documents (`JSONValue(data:maxDepth:)`, `JSONReader(maxDepth:)`)
   nest at most 512 levels by default and queries
-  (`Query(_:maxNestingDepth:)`) at most 256. Deeper input throws
-  `JSONError` (`.nestingTooDeep`) or `QueryError.nestingTooDeep` instead of
+  (`JSONPathQuery(_:maxNestingDepth:)`) at most 256. Deeper input throws
+  `JSONError` (`.nestingTooDeep`) or `JSONPathError.nestingTooDeep` instead of
   overflowing the stack.
 - **JSON reader.** It follows RFC 8259 plus two I-JSON (RFC 7493) rules that
   RFC 8259 leaves optional: duplicate member names and unpaired surrogate

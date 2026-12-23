@@ -5,39 +5,39 @@
 
 /// A single result node: a value and the normalized path of the node it
 /// names.
-public struct ResultNode: Equatable, Hashable, Sendable {
+public struct JSONPathNode: Equatable, Hashable, Sendable {
     /// The value at the result location.
-    public let value: Value
+    public let value: JSONValue
     /// The normalized path of the result location.
     public let path: NormalizedPath
-    init(value: Value, path: NormalizedPath) {
+    init(value: JSONValue, path: NormalizedPath) {
         self.value = value
         self.path = path
     }
 }
 
-extension Query {
+extension JSONPathQuery {
     /// Evaluates the query against `document` and returns the result
     /// nodes in the order the query produces them. Each node carries its
     /// normalized path and its value.
-    public func nodes(in document: Value) throws -> [(path: String, value: Value)] {
+    public func nodes(in document: JSONValue) throws -> [(path: String, value: JSONValue)] {
         try evaluate(in: document).map { ($0.path.string, $0.value) }
     }
 
     /// Evaluates the query against `document` and returns the result
     /// nodes in the order the query produces them.
-    public func evaluate(in document: Value) throws -> [ResultNode] {
-        var nodes: [ResultNode] = []
+    public func evaluate(in document: JSONValue) throws -> [JSONPathNode] {
+        var nodes: [JSONPathNode] = []
         _ = Evaluator(root: document).run(segments[...], on: Node(value: document, location: .root)) { node in
-            nodes.append(ResultNode(value: node.value, path: NormalizedPath(steps: node.location?.steps ?? [])))
+            nodes.append(JSONPathNode(value: node.value, path: NormalizedPath(steps: node.location?.steps ?? [])))
             return true
         }
         return nodes
     }
 
     /// Convenience: the result values only.
-    public func values(in document: Value) throws -> [Value] {
-        var values: [Value] = []
+    public func values(in document: JSONValue) throws -> [JSONValue] {
+        var values: [JSONValue] = []
         _ = Evaluator(root: document).run(segments[...], on: Node(value: document, location: nil)) { node in
             values.append(node.value)
             return true
@@ -77,22 +77,22 @@ final class Location {
 /// A value on its way through the segments. Without a location, no path is
 /// kept, as in the queries of a filter.
 struct Node {
-    let value: Value
+    let value: JSONValue
     let location: Location?
 
-    func child(_ value: Value, at step: @autoclosure () -> NormalizedPath.Step) -> Node {
+    func child(_ value: JSONValue, at step: @autoclosure () -> NormalizedPath.Step) -> Node {
         Node(value: value, location: location?.appending(step()))
     }
 }
 
 /// One evaluation of a query against one document.
 final class Evaluator {
-    let root: Value
+    let root: JSONValue
     /// The results of the filter queries that start at `$`, which are the
-    /// same for every node that a filter tests. By `QueryRef.id`.
-    var absoluteResults: [Int: [Value]] = [:]
+    /// same for every node that a filter tests. By `JSONPathQuery.Subquery.id`.
+    var absoluteResults: [Int: [JSONValue]] = [:]
 
-    init(root: Value) {
+    init(root: JSONValue) {
         self.root = root
     }
 
@@ -101,7 +101,7 @@ final class Evaluator {
 
     /// Applies `segments` to `node` and passes each resulting node to
     /// `receiver`. Returns false when it was told to stop.
-    func run(_ segments: ArraySlice<Segment>, on node: Node, _ receiver: Receiver) -> Bool {
+    func run(_ segments: ArraySlice<JSONPathQuery.Segment>, on node: Node, _ receiver: Receiver) -> Bool {
         guard let segment = segments.first else { return receiver(node) }
         let rest = segments.dropFirst()
         func next(_ child: Node) -> Bool {
@@ -143,7 +143,7 @@ final class Evaluator {
         return true
     }
 
-    private func select(_ selectors: [Selector], from node: Node, _ receiver: Receiver) -> Bool {
+    private func select(_ selectors: [JSONPathQuery.Selector], from node: Node, _ receiver: Receiver) -> Bool {
         for selector in selectors {
             guard select(selector, from: node, receiver) else { return false }
         }
@@ -152,7 +152,7 @@ final class Evaluator {
 
     /// Applies one selector. One that does not fit the kind of value, such
     /// as a name on an array, selects nothing.
-    private func select(_ selector: Selector, from node: Node, _ receiver: Receiver) -> Bool {
+    private func select(_ selector: JSONPathQuery.Selector, from node: Node, _ receiver: Receiver) -> Bool {
         switch selector {
         case .name(let name):
             guard case .object(let members) = node.value,

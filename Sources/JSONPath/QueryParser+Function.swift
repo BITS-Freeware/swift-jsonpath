@@ -1,7 +1,7 @@
 import Foundation
 
 extension QueryParser {
-    mutating func parseFunctionExpr() throws -> FunctionCall {
+    mutating func parseFunctionExpr() throws -> JSONPathQuery.FunctionCall {
         try enterNesting()
         defer { depth -= 1 }
         var name = ""
@@ -11,15 +11,15 @@ extension QueryParser {
             pos += 1
         }
         guard pos > nameStart && isFunctionNameStart(chars[nameStart]) else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
 
         guard pos < chars.count && chars[pos] == "(" else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
         pos += 1
 
-        var arguments: [FunctionArgument] = []
+        var arguments: [JSONPathQuery.FunctionArgument] = []
         skipWhitespace()
         if pos < chars.count && chars[pos] != ")" {
             while true {
@@ -27,7 +27,7 @@ extension QueryParser {
                 arguments.append(arg)
                 skipWhitespace()
                 guard pos < chars.count else {
-                    throw QueryError.unexpected(position: pos, got: "end of input")
+                    throw JSONPathError.unexpected(position: pos, got: "end of input")
                 }
                 if chars[pos] == "," {
                     pos += 1
@@ -35,21 +35,21 @@ extension QueryParser {
                 } else if chars[pos] == ")" {
                     break
                 } else {
-                    throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+                    throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
                 }
             }
         }
         guard pos < chars.count && chars[pos] == ")" else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+            throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
         pos += 1
 
-        return FunctionCall(name: name, arguments: arguments)
+        return JSONPathQuery.FunctionCall(name: name, arguments: arguments)
     }
 
-    mutating func parseFunctionArgument() throws -> FunctionArgument {
+    mutating func parseFunctionArgument() throws -> JSONPathQuery.FunctionArgument {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
 
         switch chars[pos] {
@@ -80,7 +80,7 @@ extension QueryParser {
                 let funcCall = try parseFunctionExpr()
                 return .function(funcCall)
             }
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+            throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
         }
     }
 
@@ -88,7 +88,7 @@ extension QueryParser {
 
     mutating func parseStringLiteral() throws -> String {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
         let quote = chars[pos]
         pos += 1
@@ -103,7 +103,7 @@ extension QueryParser {
             if c == "\\" {
                 pos += 1
                 guard pos < chars.count else {
-                    throw QueryError.unterminatedString(position: pos)
+                    throw JSONPathError.unterminatedString(position: pos)
                 }
                 let esc = chars[pos]
                 switch esc {
@@ -117,72 +117,72 @@ extension QueryParser {
                 case "\"":
                     // Only a double-quoted string may escape `"`.
                     guard quote == "\"" else {
-                        throw QueryError.invalidEscape(position: pos)
+                        throw JSONPathError.invalidEscape(position: pos)
                     }
                     result.append("\""); pos += 1
                 case "'":
                     // Only a single-quoted string may escape `'`.
                     guard quote == "'" else {
-                        throw QueryError.invalidEscape(position: pos)
+                        throw JSONPathError.invalidEscape(position: pos)
                     }
                     result.append("'"); pos += 1
                 case "u":
                     pos += 1
                     guard pos + 4 <= chars.count else {
-                        throw QueryError.invalidUnicodeEscape(position: pos)
+                        throw JSONPathError.invalidUnicodeEscape(position: pos)
                     }
                     guard chars[pos..<pos+4].allSatisfy({ $0.isASCIIHexDigit }) else {
-                        throw QueryError.invalidUnicodeEscape(position: pos)
+                        throw JSONPathError.invalidUnicodeEscape(position: pos)
                     }
                     let hex = String(scalars: chars[pos..<pos+4])
                     guard let code = UInt32(hex, radix: 16) else {
-                        throw QueryError.invalidUnicodeEscape(position: pos)
+                        throw JSONPathError.invalidUnicodeEscape(position: pos)
                     }
                     pos += 4
                     if (0xD800...0xDBFF).contains(code) {
                         guard pos + 6 <= chars.count && chars[pos] == "\\" && chars[pos+1] == "u" else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         pos += 2
                         guard chars[pos..<pos+4].allSatisfy({ $0.isASCIIHexDigit }) else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         let hex2 = String(scalars: chars[pos..<pos+4])
                         guard let code2 = UInt32(hex2, radix: 16) else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         pos += 4
                         guard (0xDC00...0xDFFF).contains(code2) else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         let combined = 0x10000 + ((code - 0xD800) << 10) + (code2 - 0xDC00)
                         guard let scalar = Unicode.Scalar(combined) else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         result.append(Character(scalar))
                     } else if (0xDC00...0xDFFF).contains(code) {
-                        throw QueryError.invalidUnicodeEscape(position: pos)
+                        throw JSONPathError.invalidUnicodeEscape(position: pos)
                     } else {
                         guard let scalar = Unicode.Scalar(code) else {
-                            throw QueryError.invalidUnicodeEscape(position: pos)
+                            throw JSONPathError.invalidUnicodeEscape(position: pos)
                         }
                         result.append(Character(scalar))
                     }
                 default:
-                    throw QueryError.invalidEscape(position: pos)
+                    throw JSONPathError.invalidEscape(position: pos)
                 }
             } else {
                 if c.value < 0x20 {
-                    throw QueryError.unexpected(position: pos, got: String(c))
+                    throw JSONPathError.unexpected(position: pos, got: String(c))
                 }
                 result.unicodeScalars.append(c)
                 pos += 1
             }
         }
-        throw QueryError.unterminatedString(position: pos)
+        throw JSONPathError.unterminatedString(position: pos)
     }
 
-    mutating func parseNumberLiteral() throws -> Literal {
+    mutating func parseNumberLiteral() throws -> JSONPathQuery.Literal {
         let start = pos
         var isNegative = false
 
@@ -192,13 +192,13 @@ extension QueryParser {
         }
 
         if pos >= chars.count || !chars[pos].isASCIIDigit {
-            throw QueryError.invalidNumber(position: start)
+            throw JSONPathError.invalidNumber(position: start)
         }
 
         var intPart = ""
         if chars[pos] == "0" {
             if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
-                throw QueryError.invalidNumber(position: start)
+                throw JSONPathError.invalidNumber(position: start)
             }
             intPart = "0"
             pos += 1
@@ -215,7 +215,7 @@ extension QueryParser {
             hasFrac = true
             pos += 1
             if pos >= chars.count || !chars[pos].isASCIIDigit {
-                throw QueryError.invalidNumber(position: start)
+                throw JSONPathError.invalidNumber(position: start)
             }
             while pos < chars.count && chars[pos].isASCIIDigit {
                 fracPart.unicodeScalars.append(chars[pos])
@@ -234,7 +234,7 @@ extension QueryParser {
                 pos += 1
             }
             if pos >= chars.count || !chars[pos].isASCIIDigit {
-                throw QueryError.invalidNumber(position: start)
+                throw JSONPathError.invalidNumber(position: start)
             }
             while pos < chars.count && chars[pos].isASCIIDigit {
                 expPart.unicodeScalars.append(chars[pos])
@@ -243,8 +243,8 @@ extension QueryParser {
         }
 
         let text = (isNegative ? "-" : "") + intPart + (hasFrac ? "." + fracPart : "") + (hasExp ? "e" + (expNegative ? "-" : "") + expPart : "")
-        guard let number = Number(jsonText: text) else {
-            throw QueryError.invalidNumber(position: start)
+        guard let number = JSONNumber(jsonText: text) else {
+            throw JSONPathError.invalidNumber(position: start)
         }
         return .number(number)
     }
@@ -253,14 +253,14 @@ extension QueryParser {
 
     mutating func parseMemberName() throws -> String {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
         let first = chars[pos]
         // A member name starts with a letter, underscore, or a non-ASCII
         // character (e.g. ☺, 😀). It does not start with a digit or ASCII
         // punctuation (e.g. `$.1`, `$.&` are invalid).
         if !(first.isASCIILetter || first == "_" || isNonAscii(first)) {
-            throw QueryError.unexpected(position: pos, got: String(first))
+            throw JSONPathError.unexpected(position: pos, got: String(first))
         }
         var name = String(first)
         pos += 1
@@ -287,11 +287,11 @@ extension QueryParser {
     mutating func matchKeyword(_ keyword: String) throws {
         let k = Array(keyword.unicodeScalars)
         guard pos + k.count <= chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
         for (i, c) in k.enumerated() {
             if chars[pos + i] != c {
-                throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+                throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
             }
         }
         pos += k.count

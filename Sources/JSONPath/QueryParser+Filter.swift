@@ -1,14 +1,14 @@
 import Foundation
 
 extension QueryParser {
-    mutating func parseFilterExpr() throws -> FilterExpr {
+    mutating func parseFilterExpr() throws -> JSONPathQuery.Filter {
         let expr = try parseLogicalOr()
         // The filter expression is complete. The caller (parseBracketedSelection)
         // handles the closing `]` or a `,` (union of selectors).
         return expr
     }
 
-    mutating func parseLogicalOr() throws -> FilterExpr {
+    mutating func parseLogicalOr() throws -> JSONPathQuery.Filter {
         var operands = [try parseLogicalAnd()]
         while true {
             skipWhitespace()
@@ -19,10 +19,10 @@ extension QueryParser {
                 break
             }
         }
-        return Self.balanced(operands[...], FilterExpr.or)
+        return Self.balanced(operands[...], JSONPathQuery.Filter.or)
     }
 
-    mutating func parseLogicalAnd() throws -> FilterExpr {
+    mutating func parseLogicalAnd() throws -> JSONPathQuery.Filter {
         var operands = [try parseBasicExpr()]
         while true {
             skipWhitespace()
@@ -33,7 +33,7 @@ extension QueryParser {
                 break
             }
         }
-        return Self.balanced(operands[...], FilterExpr.and)
+        return Self.balanced(operands[...], JSONPathQuery.Filter.and)
     }
 
     /// Joins `a || b || c ...` (or `&&`) into a balanced tree. Both
@@ -41,16 +41,16 @@ extension QueryParser {
     /// not change the result, but a left-leaning tree of a long chain was
     /// as deep as the chain and overflowed the stack when evaluated.
     static func balanced(
-        _ items: ArraySlice<FilterExpr>,
-        _ join: (FilterExpr, FilterExpr) -> FilterExpr
-    ) -> FilterExpr {
+        _ items: ArraySlice<JSONPathQuery.Filter>,
+        _ join: (JSONPathQuery.Filter, JSONPathQuery.Filter) -> JSONPathQuery.Filter
+    ) -> JSONPathQuery.Filter {
         if items.count == 1 { return items[items.startIndex] }
         let mid = items.startIndex + items.count / 2
         return join(balanced(items[..<mid], join), balanced(items[mid...], join))
     }
 
     /// Parse a basic expression: paren-expr, comparison-expr, or test-expr.
-    mutating func parseBasicExpr() throws -> FilterExpr {
+    mutating func parseBasicExpr() throws -> JSONPathQuery.Filter {
         try enterNesting()
         defer { depth -= 1 }
         var negated = false
@@ -60,7 +60,7 @@ extension QueryParser {
             negated = true
             skipWhitespace()
             if pos < chars.count && chars[pos] == "!" {
-                throw QueryError.unexpected(position: pos, got: "!")
+                throw JSONPathError.unexpected(position: pos, got: "!")
             }
         }
 
@@ -71,10 +71,10 @@ extension QueryParser {
             let inner = try parseLogicalOr()
             skipWhitespace()
             guard pos < chars.count && chars[pos] == ")" else {
-                throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
+                throw JSONPathError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
             }
             pos += 1
-            let expr: FilterExpr = negated ? .not(inner) : inner
+            let expr: JSONPathQuery.Filter = negated ? .not(inner) : inner
             return expr
         }
 
@@ -87,7 +87,7 @@ extension QueryParser {
         let opPos = pos
         if let op = parseComparisonOp() {
             // `!` applies to a test or to parentheses, not to a comparison.
-            if negated { throw QueryError.invalidFilter(position: opPos) }
+            if negated { throw JSONPathError.invalidFilter(position: opPos) }
             try validateComparable(left, at: savePos)
             skipWhitespace()
             let rightPos = pos
@@ -99,22 +99,22 @@ extension QueryParser {
         // No comparison op: must be a valid test-expr
         // A literal is not a valid test-expr
         if case .literal = left {
-            throw QueryError.invalidFilter(position: savePos)
+            throw JSONPathError.invalidFilter(position: savePos)
         }
-        var expr: FilterExpr
+        var expr: JSONPathQuery.Filter
         if case .query(let q) = left {
             expr = .exists(q)
         } else if case .function(let f) = left {
             try validateFunction(f, returns: .logical, at: savePos)
             expr = .function(f)
         } else {
-            throw QueryError.invalidFilter(position: savePos)
+            throw JSONPathError.invalidFilter(position: savePos)
         }
         if negated { expr = .not(expr) }
         return expr
     }
 
-    mutating func parseComparisonOp() -> ComparisonOp? {
+    mutating func parseComparisonOp() -> JSONPathQuery.ComparisonOperator? {
         if pos + 1 < chars.count {
             let two = String(scalars: chars[pos..<pos+2])
             switch two {
@@ -138,10 +138,10 @@ extension QueryParser {
     /// Parse a comparable candidate: literal, query (greedy), or function-expr.
     /// The query is parsed greedily as a filter-query; validation as a
     /// singular-query happens later if it's used in a comparison.
-    mutating func parseComparableCandidate() throws -> Comparable {
+    mutating func parseComparableCandidate() throws -> JSONPathQuery.Operand {
         skipWhitespace()
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
 
         switch chars[pos] {
@@ -170,12 +170,12 @@ extension QueryParser {
                 let funcCall = try parseFunctionExpr()
                 return .function(funcCall)
             }
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+            throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
         }
     }
 
     /// Validate that a query is a valid comparable (literal, singular-query, or function-expr).
-    func validateComparable(_ comp: Comparable, at position: Int) throws {
+    func validateComparable(_ comp: JSONPathQuery.Operand, at position: Int) throws {
         switch comp {
         case .literal:
             break
@@ -191,21 +191,21 @@ extension QueryParser {
     /// exactly one value: a single name or index selector. Descendant
     /// segments, wildcards, slices, filters, and multi-selector unions are
     /// not singular.
-    func validateSingularQuery(_ query: QueryRef, at position: Int) throws {
+    func validateSingularQuery(_ query: JSONPathQuery.Subquery, at position: Int) throws {
         for segment in query.segments {
             // A descendant segment can match values at any depth, so it is
             // never singular.
             guard segment.kind == .child else {
-                throw QueryError.nonSingular(position: position)
+                throw JSONPathError.nonSingular(position: position)
             }
             guard segment.selectors.count == 1 else {
-                throw QueryError.nonSingular(position: position)
+                throw JSONPathError.nonSingular(position: position)
             }
             switch segment.selectors[0] {
             case .name, .index:
                 break
             case .wildcard, .slice, .filter:
-                throw QueryError.nonSingular(position: position)
+                throw JSONPathError.nonSingular(position: position)
             }
         }
     }
@@ -213,12 +213,12 @@ extension QueryParser {
     // MARK: Query parsing
 
     /// Parse a filter-query: `@` or `$` followed by any segments.
-    mutating func parseFilterQuery() throws -> QueryRef {
+    mutating func parseFilterQuery() throws -> JSONPathQuery.Subquery {
         guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
+            throw JSONPathError.unexpected(position: pos, got: "end of input")
         }
 
-        let root: QueryRef.Root
+        let root: JSONPathQuery.Subquery.Root
         if chars[pos] == "@" {
             root = .current
             pos += 1
@@ -226,10 +226,10 @@ extension QueryParser {
             root = .root
             pos += 1
         } else {
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
+            throw JSONPathError.unexpected(position: pos, got: String(chars[pos]))
         }
 
-        var segments: [Segment] = []
+        var segments: [JSONPathQuery.Segment] = []
         while pos < chars.count {
             skipWhitespace()
             if pos >= chars.count { break }
@@ -239,6 +239,6 @@ extension QueryParser {
         }
 
         queryCount += 1
-        return QueryRef(root: root, segments: segments, id: queryCount)
+        return JSONPathQuery.Subquery(root: root, segments: segments, id: queryCount)
     }
 }

@@ -2,7 +2,7 @@
 
 Goal: `swift-jsonpath` 0.1.0, a dependency-free Swift library (5.10+, macOS 13+, iOS 16+, Linux) that implements JSONPath exactly as RFC 9535 defines it: the full query grammar, every selector and segment, filter expressions with the comparison and logical rules, the five standard function extensions with their type checks, and normalized paths for every result.
 
-Fixed choices: Swift Package Manager only; one library product, `JSONPath`; no dependencies outside the Swift standard library and Foundation; MIT license; `scripts/check.sh` runs exactly what CI runs (`ubuntu-latest` and `macos-latest`, free on public repositories). The library brings its own small JSON value type (`JSONPath.Value`: null, bool, number, string, array, object with member order kept) and its own JSON reader, so results do not depend on `JSONSerialization`'s number or ordering behavior. Integers are exact within the I-JSON range (RFC 7493, -(2^53)+1 to 2^53-1).
+Fixed choices: Swift Package Manager only; one library product, `JSONPath`; no dependencies outside the Swift standard library and Foundation; MIT license; `scripts/check.sh` runs exactly what CI runs (`ubuntu-latest` and `macos-latest`, free on public repositories). The library brings its own small JSON value type (`JSONValue`: null, bool, number, string, array, object with member order kept) and its own JSON reader, so results do not depend on `JSONSerialization`'s number or ordering behavior. Integers are exact within the I-JSON range (RFC 7493, -(2^53)+1 to 2^53-1).
 
 Oracles:
 - The JSONPath Compliance Test Suite (github.com/jsonpath-standard/jsonpath-compliance-test-suite: `cts.json`, built from its `tests/` folder), vendored under `Tests/Conformance/jsonpath-compliance-test-suite/` with a `SOURCE.md` naming the upstream commit and license. Each case has a `selector` and either `invalid_selector: true` or a `document` with `result` (one ordered list of values) or `results` (several acceptable lists, where order is not fixed); later versions also give `result_paths` or `results_paths`, and when present the normalized paths must match too.
@@ -13,7 +13,7 @@ Package `JSONPath`, `scripts/check.sh` (swift build, swift test), `.github/workf
 Done when: `scripts/check.sh` passes locally and on CI.
 
 ## M1: JSON values
-`JSONPath.Value` and a strict JSON reader (RFC 8259) over `String` and `Data`: member order kept, duplicate member names rejected, numbers kept exactly (integers as `Int64` when they fit the I-JSON range, otherwise `Double`), and errors with line, column and byte offset. Equality follows RFC 9535 section 2.3.5.2.2 (numbers compare by value, so `1` equals `1.0`).
+`JSONValue` and a strict JSON reader (RFC 8259) over `String` and `Data`: member order kept, duplicate member names rejected, numbers kept exactly (integers as `Int64` when they fit the I-JSON range, otherwise `Double`), and errors with line, column, and byte offset. Equality follows RFC 9535 section 2.3.5.2.2 (numbers compare by value, so `1` equals `1.0`).
 Done when: unit tests cover every JSON value kind, every reader error, and number equality across forms; every suite `document` parses.
 
 ## M2: Parser
@@ -37,7 +37,7 @@ Every result node carries its normalized path (section 2.7: `$['a'][0]` form, wi
 Done when: every suite case that gives `result_paths` or `results_paths` matches them, and for 1,000 seeded random documents and queries, looking up each result's normalized path gives back the same value.
 
 ## M7: Foundation helpers and performance
-Build `JSONPath.Value` from `Data`, from `JSONSerialization` objects, and from `Encodable` types; a `Decodable` helper for single results. A benchmark (run 10 typical queries, including one descendant query and one filter with `match`, 10,000 times each over a 1 MB document; record the times in `docs/PERF.md`) and a quick mode in `scripts/check.sh`.
+Build `JSONValue` from `Data`, from `JSONSerialization` objects, and from `Encodable` types; a `Decodable` helper for single results. A benchmark (run 10 typical queries, including one descendant query and one filter with `match`, 10,000 times each over a 1 MB document; record the times in `docs/PERF.md`) and a quick mode in `scripts/check.sh`.
 Done when: tests cover the helpers and the benchmark runs in `scripts/check.sh`.
 
 ## M8: Documentation and 0.1.0

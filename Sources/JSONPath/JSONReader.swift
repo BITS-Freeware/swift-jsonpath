@@ -6,12 +6,12 @@
 //   allows them; see the `JSONReader` documentation.
 // - Nesting deeper than `maxDepth` (default 512) throws `.nestingTooDeep`
 //   instead of exhausting the stack.
-// - Numbers keep every digit (see `Number`).
+// - Numbers keep every digit (see `JSONNumber`).
 // - Errors carry the line, column, and byte offset of the problem.
 
 import Foundation
 
-/// Reads JSON text into a `Value`.
+/// Reads JSON text into a `JSONValue`.
 ///
 /// The reader follows RFC 8259 with the I-JSON (RFC 7493) restrictions that
 /// matter for JSONPath: duplicate member names and unpaired surrogate
@@ -35,15 +35,15 @@ public struct JSONReader: Sendable {
         self.maxDepth = maxDepth
     }
 
-    public func parse(_ source: String) throws -> Value {
+    public func parse(_ source: String) throws -> JSONValue {
         try parse(Array(source.utf8))
     }
 
-    public func parse(_ source: Data) throws -> Value {
+    public func parse(_ source: Data) throws -> JSONValue {
         try parse(Array(source))
     }
 
-    private func parse(_ bytes: [UInt8]) throws -> Value {
+    private func parse(_ bytes: [UInt8]) throws -> JSONValue {
         var p = Parser(bytes: bytes, maxDepth: maxDepth)
         let value = try p.parseValue()
         p.skipWhitespace()
@@ -103,7 +103,7 @@ private struct Parser {
         }
     }
 
-    mutating func parseValue() throws -> Value {
+    mutating func parseValue() throws -> JSONValue {
         skipWhitespace()
         guard !atEnd else { throw error(.unexpectedEnd) }
         switch bytes[index] {
@@ -126,7 +126,7 @@ private struct Parser {
         }
     }
 
-    mutating func parseLiteral(_ literal: String, _ value: Value) throws -> Value {
+    mutating func parseLiteral(_ literal: String, _ value: JSONValue) throws -> JSONValue {
         let start = index
         var length = 0
         for expected in literal.utf8 {
@@ -140,11 +140,11 @@ private struct Parser {
         return value
     }
 
-    mutating func parseObject() throws -> Value {
+    mutating func parseObject() throws -> JSONValue {
         try enterContainer()
         defer { depth -= 1 }
         advance() // {
-        var members: [(String, Value)] = []
+        var members: [(String, JSONValue)] = []
         // The names so far, once there are more than a few.
         var names: Set<ScalarKey> = []
         skipWhitespace()
@@ -186,11 +186,11 @@ private struct Parser {
         }
     }
 
-    mutating func parseArray() throws -> Value {
+    mutating func parseArray() throws -> JSONValue {
         try enterContainer()
         defer { depth -= 1 }
         advance() // [
-        var items: [Value] = []
+        var items: [JSONValue] = []
         skipWhitespace()
         if !atEnd, bytes[index] == 0x5D {
             advance()
@@ -313,7 +313,7 @@ private struct Parser {
         return length
     }
 
-    mutating func parseNumber() throws -> Value {
+    mutating func parseNumber() throws -> JSONValue {
         let start = index
         if !atEnd, bytes[index] == 0x2D { // -
             advance()
@@ -356,7 +356,7 @@ private struct Parser {
             }
         }
         let text = String(decoding: bytes[start..<index], as: UTF8.self)
-        guard let number = Number(jsonText: text), number.doubleValue.isFinite else {
+        guard let number = JSONNumber(jsonText: text), number.doubleValue.isFinite else {
             throw error(.invalidNumber)
         }
         return .number(number)

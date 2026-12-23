@@ -1,4 +1,4 @@
-// Foundation bridges: build a `Value` from `Data`, from
+// Foundation bridges: build a `JSONValue` from `Data`, from
 // `JSONSerialization` objects and from `Encodable` types, and decode a
 // single result into a `Decodable` type.
 //
@@ -9,8 +9,8 @@ import Foundation
 
 // MARK: - Value from Data
 
-extension Value {
-    /// Parses `data` as JSON (RFC 8259) into a `Value`.
+extension JSONValue {
+    /// Parses `data` as JSON (RFC 8259) into a `JSONValue`.
     ///
     /// This is the same reader the library uses everywhere else. It applies
     /// the I-JSON (RFC 7493) restrictions that RFC 8259 leaves optional:
@@ -29,8 +29,8 @@ extension Value {
 
 // MARK: - Value from JSONSerialization objects
 
-extension Value {
-    /// Builds a `Value` from a JSON object produced by
+extension JSONValue {
+    /// Builds a `JSONValue` from a JSON object produced by
     /// `JSONSerialization.jsonObject(with:)`.
     ///
     /// The input is serialized back to JSON text with
@@ -42,7 +42,7 @@ extension Value {
     ///
     /// Accepted inputs are the same shapes `JSONSerialization` produces:
     /// `NSNull`, `Bool`, `String`, `NSNumber`, arrays and dictionaries
-    /// with string keys. Anything else throws `FoundationError`.
+    /// with string keys. Anything else throws `JSONBridgingError`.
     ///
     /// Two caveats inherited from `JSONSerialization`:
     /// - Decimals are carried at `Double` precision, and a JSON `1.0`
@@ -51,10 +51,10 @@ extension Value {
     /// - Dictionary member order is unspecified, so object members are
     ///   stored sorted by key.
     public init(json: Any) throws {
-        self = try Value.fromJSON(json)
+        self = try JSONValue.fromJSON(json)
     }
 
-    private static func fromJSON(_ any: Any) throws -> Value {
+    private static func fromJSON(_ any: Any) throws -> JSONValue {
         // `JSONSerialization.data(withJSONObject:)` raises an ObjC
         // exception (not a Swift error) for unsupported types such as
         // `NSDate`, so validate first and throw a proper error. The
@@ -63,13 +63,13 @@ extension Value {
         // dictionaries, not bare scalars.
         let wrapped: [Any] = [any]
         guard JSONSerialization.isValidJSONObject(wrapped) else {
-            throw FoundationError(.unsupportedType)
+            throw JSONBridgingError(.unsupportedType)
         }
         let data = try JSONSerialization.data(withJSONObject: wrapped, options: .sortedKeys)
         // One extra level for the wrapper array added above.
         let array = try JSONReader(maxDepth: JSONReader.defaultMaxDepth + 1).parse(data)
         guard case .array(let elements) = array, elements.count == 1 else {
-            throw FoundationError(.unsupportedType)
+            throw JSONBridgingError(.unsupportedType)
         }
         return elements[0].withoutFoundationDigits()
     }
@@ -77,7 +77,7 @@ extension Value {
     /// Undoes how Foundation on Apple platforms writes a `Double`: with 17
     /// digits, so `1.1` comes out as `1.1000000000000001`. This reader keeps
     /// every digit, and would make that a number other than `1.1`.
-    fileprivate func withoutFoundationDigits() -> Value {
+    fileprivate func withoutFoundationDigits() -> JSONValue {
         switch self {
         case .number(let number):
             return .number(number.withoutFoundationDigits())
@@ -92,7 +92,7 @@ extension Value {
 }
 
 /// An error from the Foundation bridges.
-public struct FoundationError: Error, Equatable, Sendable {
+public struct JSONBridgingError: Error, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// A `JSONSerialization` object that is not a JSON value
         /// (for example an `NSDate` or a class instance).
@@ -108,42 +108,42 @@ public struct FoundationError: Error, Equatable, Sendable {
     }
 }
 
-extension Number {
+extension JSONNumber {
     /// The plain `Double`, when these are the 17 digits that Foundation
     /// writes for it. A `Decimal` with other digits keeps them.
-    func withoutFoundationDigits() -> Number {
-        let plain = Number(.double(doubleValue))
-        guard self != plain, let written = Number(jsonText: String(format: "%.17g", doubleValue)) else { return self }
+    func withoutFoundationDigits() -> JSONNumber {
+        let plain = JSONNumber(.double(doubleValue))
+        guard self != plain, let written = JSONNumber(jsonText: String(format: "%.17g", doubleValue)) else { return self }
         return self == written ? plain : self
     }
 }
 
 // MARK: - Value from Encodable
 
-extension Value {
+extension JSONValue {
     /// Encodes `encodable` with `JSONEncoder` and parses the result with
     /// the strict reader.
     public init<T: Encodable>(encodable: T) throws {
         let data = try JSONEncoder().encode(encodable)
-        self = try Value(data: data).withoutFoundationDigits()
+        self = try JSONValue(data: data).withoutFoundationDigits()
     }
 }
 
 // MARK: - Single result into Decodable
 
-extension Query {
+extension JSONPathQuery {
     /// Evaluates the query, requires exactly one result node, serializes
     /// its value to JSON and decodes it into `T`.
     ///
-    /// Throws `FoundationError.resultCount` when the query selects zero
+    /// Throws `JSONBridgingError.resultCount` when the query selects zero
     /// or more than one node.
     public func single<T: Decodable>(
         _ type: T.Type,
-        in document: Value
+        in document: JSONValue
     ) throws -> T {
         let nodes = try evaluate(in: document)
         guard nodes.count == 1 else {
-            throw FoundationError(.resultCount(expected: 1, got: nodes.count))
+            throw JSONBridgingError(.resultCount(expected: 1, got: nodes.count))
         }
         let data = JSONSerializer().data(for: nodes[0].value)
         return try JSONDecoder().decode(T.self, from: data)
@@ -152,17 +152,17 @@ extension Query {
 
 // MARK: - Minimal JSON writer
 
-/// Writes a `Value` back out as compact JSON text.
+/// Writes a `JSONValue` back out as compact JSON text.
 public struct JSONSerializer: Sendable {
     public init() {}
 
-    public func data(for value: Value) -> Data {
+    public func data(for value: JSONValue) -> Data {
         var out = ""
         write(value, into: &out)
         return Data(out.utf8)
     }
 
-    private func write(_ value: Value, into out: inout String) {
+    private func write(_ value: JSONValue, into out: inout String) {
         switch value {
         case .null:
             out += "null"

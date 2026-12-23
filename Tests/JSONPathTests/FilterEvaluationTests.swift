@@ -11,8 +11,8 @@ import XCTest
 final class FilterEvaluationTests: XCTestCase {
     private let reader = JSONReader()
 
-    private func values(_ selector: String, _ document: String) throws -> [Value] {
-        let query = try Query(selector)
+    private func values(_ selector: String, _ document: String) throws -> [JSONValue] {
+        let query = try JSONPathQuery(selector)
         let doc = try reader.parse(document)
         return try query.values(in: doc)
     }
@@ -44,7 +44,7 @@ final class FilterEvaluationTests: XCTestCase {
         let got = try values("$[?@.a == 1]",
                              "[{\"a\":1,\"d\":\"e\"},{\"a\":\"c\",\"d\":\"f\"},{\"a\":2,\"d\":\"f\"},{\"a\":\"1\",\"d\":\"f\"}]")
         XCTAssertEqual(got, [
-            .object([("a", .number(Number(.int(1)))), ("d", .string("e"))])
+            .object([("a", .number(JSONNumber(.int(1)))), ("d", .string("e"))])
         ])
     }
 
@@ -93,27 +93,27 @@ final class FilterEvaluationTests: XCTestCase {
 
     func testLessThanNumber() throws {
         let got = try values("$[?@.a < 2]", "[{\"a\":1},{\"a\":2},{\"a\":3}]")
-        XCTAssertEqual(got, [.object([("a", .number(Number(.int(1))))])])
+        XCTAssertEqual(got, [.object([("a", .number(JSONNumber(.int(1))))])])
     }
 
     func testLessEqualNumber() throws {
         let got = try values("$[?@.a <= 2]", "[{\"a\":1},{\"a\":2},{\"a\":3}]")
         XCTAssertEqual(got, [
-            .object([("a", .number(Number(.int(1))))]),
-            .object([("a", .number(Number(.int(2))))])
+            .object([("a", .number(JSONNumber(.int(1))))]),
+            .object([("a", .number(JSONNumber(.int(2))))])
         ])
     }
 
     func testGreaterThanNumber() throws {
         let got = try values("$[?@.a > 2]", "[{\"a\":1},{\"a\":2},{\"a\":3}]")
-        XCTAssertEqual(got, [.object([("a", .number(Number(.int(3))))])])
+        XCTAssertEqual(got, [.object([("a", .number(JSONNumber(.int(3))))])])
     }
 
     func testGreaterEqualNumber() throws {
         let got = try values("$[?@.a >= 2]", "[{\"a\":1},{\"a\":2},{\"a\":3}]")
         XCTAssertEqual(got, [
-            .object([("a", .number(Number(.int(2))))]),
-            .object([("a", .number(Number(.int(3))))])
+            .object([("a", .number(JSONNumber(.int(2))))]),
+            .object([("a", .number(JSONNumber(.int(3))))])
         ])
     }
 
@@ -141,22 +141,22 @@ final class FilterEvaluationTests: XCTestCase {
     func testEqualsArray() throws {
         // Array and object literals are not in the grammar of RFC 9535, but
         // two queries can select them.
-        XCTAssertThrowsError(try Query("$[?@.a == [1,2]]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[?@.a == [1,2]]"))
         let got = try values("$[?@.a == @.b].id", "[{\"id\":1,\"a\":[1,2],\"b\":[1,2]},{\"id\":2,\"a\":[1,2],\"b\":[1,3]}]")
-        XCTAssertEqual(got, [.number(Number(.int(1)))])
+        XCTAssertEqual(got, [.number(JSONNumber(.int(1)))])
     }
 
     func testEqualsObject() throws {
-        XCTAssertThrowsError(try Query("$[?@.a == {\"x\":1}]"))
+        XCTAssertThrowsError(try JSONPathQuery("$[?@.a == {\"x\":1}]"))
         let got = try values("$[?@.a == @.b].id", "[{\"id\":1,\"a\":{\"x\":1},\"b\":{\"x\":1}},{\"id\":2,\"a\":{\"x\":1},\"b\":{\"x\":2}}]")
-        XCTAssertEqual(got, [.number(Number(.int(1)))])
+        XCTAssertEqual(got, [.number(JSONNumber(.int(1)))])
     }
 
     // MARK: - Logical operators
 
     func testAndTrue() throws {
         let got = try values("$[?@.a == 1 && @.b == 2]", "[{\"a\":1,\"b\":2}]")
-        XCTAssertEqual(got, [.object([("a", .number(Number(.int(1)))), ("b", .number(Number(.int(2))))])])
+        XCTAssertEqual(got, [.object([("a", .number(JSONNumber(.int(1)))), ("b", .number(JSONNumber(.int(2))))])])
     }
 
     func testAndFalse() throws {
@@ -166,7 +166,7 @@ final class FilterEvaluationTests: XCTestCase {
 
     func testOrTrue() throws {
         let got = try values("$[?@.a == 1 || @.b == 2]", "[{\"a\":1,\"b\":9}]")
-        XCTAssertEqual(got, [.object([("a", .number(Number(.int(1)))), ("b", .number(Number(.int(9))))])])
+        XCTAssertEqual(got, [.object([("a", .number(JSONNumber(.int(1)))), ("b", .number(JSONNumber(.int(9))))])])
     }
 
     func testOrFalse() throws {
@@ -177,7 +177,7 @@ final class FilterEvaluationTests: XCTestCase {
     func testNotExistence() throws {
         // `@.a` absent -> existence false -> NOT true.
         let got = try values("$[?!@.a]", "[{\"b\":2}]")
-        XCTAssertEqual(got, [.object([("b", .number(Number(.int(2))))])])
+        XCTAssertEqual(got, [.object([("b", .number(JSONNumber(.int(2))))])])
     }
 
     func testNotExistencePresent() throws {
@@ -190,9 +190,9 @@ final class FilterEvaluationTests: XCTestCase {
         let got = try values("$[?@.a == 1 && @.b == 2 || @.c == 3]",
                              "[{\"a\":1,\"b\":9,\"c\":3}]")
         XCTAssertEqual(got, [
-            .object([("a", .number(Number(.int(1)))),
-                     ("b", .number(Number(.int(9)))),
-                     ("c", .number(Number(.int(3))))])
+            .object([("a", .number(JSONNumber(.int(1)))),
+                     ("b", .number(JSONNumber(.int(9)))),
+                     ("c", .number(JSONNumber(.int(3))))])
         ])
     }
 
@@ -207,9 +207,9 @@ final class FilterEvaluationTests: XCTestCase {
         let got = try values("$[?@.a == 1 && (@.b == 2 || @.c == 3)]",
                              "[{\"a\":1,\"b\":9,\"c\":3}]")
         XCTAssertEqual(got, [
-            .object([("a", .number(Number(.int(1)))),
-                     ("b", .number(Number(.int(9)))),
-                     ("c", .number(Number(.int(3))))])
+            .object([("a", .number(JSONNumber(.int(1)))),
+                     ("b", .number(JSONNumber(.int(9)))),
+                     ("c", .number(JSONNumber(.int(3))))])
         ])
     }
 
@@ -224,14 +224,14 @@ final class FilterEvaluationTests: XCTestCase {
     func testRelativeQuery() throws {
         let got = try values("$[?@.a.b == 1]", "[{\"a\":{\"b\":1}}]")
         XCTAssertEqual(got, [
-            .object([("a", .object([("b", .number(Number(.int(1))))]))])])
+            .object([("a", .object([("b", .number(JSONNumber(.int(1))))]))])])
     }
 
     func testAbsoluteQuery() throws {
         // `@` iterates the object's member values; `$.a` is the root's
         // `a` member. Only the member whose value equals `$.a` is kept.
         let got = try values("$[?@ == $.a]", "{\"a\":1,\"b\":2}")
-        XCTAssertEqual(got, [.number(Number(.int(1)))])
+        XCTAssertEqual(got, [.number(JSONNumber(.int(1)))])
     }
 
     // MARK: - Filter on a non-container
@@ -246,9 +246,9 @@ final class FilterEvaluationTests: XCTestCase {
     func testFilterKeepsOrder() throws {
         let got = try values("$[?@ > 1]", "[1,2,3,4]")
         XCTAssertEqual(got, [
-            .number(Number(.int(2))),
-            .number(Number(.int(3))),
-            .number(Number(.int(4)))
+            .number(JSONNumber(.int(2))),
+            .number(JSONNumber(.int(3))),
+            .number(JSONNumber(.int(4)))
         ])
     }
 
@@ -256,7 +256,7 @@ final class FilterEvaluationTests: XCTestCase {
         let got = try values("$.items[?@.active == true]",
                              "{\"items\":[{\"active\":true,\"id\":1},{\"active\":false,\"id\":2}]}")
         XCTAssertEqual(got, [
-            .object([("active", .bool(true)), ("id", .number(Number(.int(1))))])
+            .object([("active", .bool(true)), ("id", .number(JSONNumber(.int(1))))])
         ])
     }
 }
