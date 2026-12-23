@@ -1,5 +1,5 @@
 import Foundation
-import JSONPath
+@testable import JSONPath
 import XCTest
 
 final class FoundationTests: XCTestCase {
@@ -52,6 +52,27 @@ final class FoundationTests: XCTestCase {
         // it compares equal to the double 1.0.
         XCTAssertEqual(try Value(json: NSNumber(value: 1.0)),
                        .number(.init(.double(1.0))))
+    }
+
+    /// Foundation on Apple platforms writes 1.1 as 1.1000000000000001.
+    func testFoundationNumbersEqualTheirJSONText() throws {
+        for (double, text) in [(1.1, "1.1"), (0.011, "0.011"), (-3.3, "-3.3"), (1.1e-300, "1.1e-300")] {
+            let expected = try Value(data: Data(text.utf8))
+            XCTAssertEqual(try Value(json: NSNumber(value: double)), expected)
+            XCTAssertEqual(try Value(json: ["a": [double]]), .object([("a", .array([expected]))]))
+            XCTAssertEqual(try Value(encodable: [double]), .array([expected]))
+        }
+    }
+
+    func testOnlyTheDigitsFoundationWritesAreDropped() throws {
+        let written = try XCTUnwrap(Number(jsonText: "1.1000000000000001"))
+        XCTAssertNotEqual(written, Number(.double(1.1)))
+        XCTAssertEqual(written.withoutFoundationDigits(), Number(.double(1.1)))
+        XCTAssertEqual(written.withoutFoundationDigits().text, "1.1")
+        for text in ["1.10000000000000005", "9223372036854775809", "0.1234567890123456789", "12"] {
+            let number = try XCTUnwrap(Number(jsonText: text))
+            XCTAssertEqual(number.withoutFoundationDigits().text, text)
+        }
     }
 
     func testJSONSerializationRejectsUnsupportedTypes() {

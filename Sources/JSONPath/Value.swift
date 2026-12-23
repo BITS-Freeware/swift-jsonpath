@@ -1,69 +1,6 @@
 // A JSON value (RFC 8259) as used by JSONPath (RFC 9535).
 //
-// Objects keep their member order. Numbers keep their exact value:
-// integers in the I-JSON range (RFC 7493) are stored as `Int64`,
-// everything else as `Double`.
-
-/// A JSON number.
-///
-/// Integers in the I-JSON range (RFC 7493, `-(2^53)+1` ... `2^53-1`)
-/// are stored exactly as `Int64`; all other numbers are `Double`.
-public struct Number: Equatable, Hashable, Sendable {
-    public enum Storage: Equatable, Hashable, Sendable {
-        case int(Int64)
-        case double(Double)
-    }
-
-    public let storage: Storage
-
-    public init(_ storage: Storage) {
-        self.storage = storage
-    }
-
-    /// The exact integer value, if the number is an integer that fits
-    /// in `Int64` (always true for `.int` storage).
-    public var intValue: Int64? {
-        switch storage {
-        case .int(let i):
-            return i
-        case .double(let d):
-            guard d.isFinite, d == d.rounded() else { return nil }
-            return Int64(exactly: d)
-        }
-    }
-
-    /// The value as a `Double`. Integer storage converts exactly
-    /// because I-JSON integers fit in a `Double`.
-    public var doubleValue: Double {
-        switch storage {
-        case .int(let i):
-            return Double(i)
-        case .double(let d):
-            return d
-        }
-    }
-}
-
-extension Number {
-    // RFC 9535 2.3.5.2.2: numbers compare by value, so 1 == 1.0.
-    public static func == (lhs: Number, rhs: Number) -> Bool {
-        switch (lhs.storage, rhs.storage) {
-        case (.int(let a), .int(let b)):
-            return a == b
-        case (.int(let a), .double(let b)):
-            return Double(a) == b
-        case (.double(let a), .int(let b)):
-            return a == Double(b)
-        case (.double(let a), .double(let b)):
-            return a == b
-        }
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        // Hash by value so equal numbers hash equally.
-        hasher.combine(doubleValue)
-    }
-}
+// Objects keep their member order, and numbers every digit.
 
 /// A JSON value.
 public enum Value: Equatable, Sendable {
@@ -93,11 +30,23 @@ public enum Value: Equatable, Sendable {
             // RFC 9535 2.3.5.2.2: objects are equal when they have
             // the same members; member order is not significant.
             guard a.count == b.count else { return false }
-            for (name, value) in a {
-                guard let other = b.first(where: { $0.0.hasSameScalars(as: name) }) else {
-                    return false
+            if a.count <= 8 {
+                for (name, value) in a {
+                    guard let other = b.first(where: { $0.0.hasSameScalars(as: name) }), value == other.1 else { return false }
                 }
-                if value != other.1 { return false }
+                return true
+            }
+            // Members are mostly in the same order; an index finds the rest.
+            var index: [ScalarKey: Int]?
+            for (i, (name, value)) in a.enumerated() {
+                if b[i].0.hasSameScalars(as: name) {
+                    if value != b[i].1 { return false }
+                    continue
+                }
+                let positions = index ?? Dictionary(
+                    b.enumerated().map { (ScalarKey($1.0), $0) }, uniquingKeysWith: { first, _ in first })
+                index = positions
+                guard let j = positions[ScalarKey(name)], value == b[j].1 else { return false }
             }
             return true
         default:
@@ -142,5 +91,23 @@ extension String {
         // Equal scalars imply canonical equivalence, so `==` (fast for
         // the usual ASCII/NFC strings) rules out most mismatches first.
         self == other && utf8.elementsEqual(other.utf8)
+    }
+}
+
+/// A dictionary key that is equal only to the same Unicode scalars.
+struct ScalarKey: Hashable {
+    private let string: String
+
+    init(_ string: String) {
+        self.string = string
+    }
+
+    static func == (lhs: ScalarKey, rhs: ScalarKey) -> Bool {
+        lhs.string.hasSameScalars(as: rhs.string)
+    }
+
+    func hash(into hasher: inout Hasher) {
+        var string = string
+        string.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
     }
 }

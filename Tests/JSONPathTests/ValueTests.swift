@@ -76,9 +76,10 @@ final class ValueTests: XCTestCase {
             return XCTFail("expected exact integer")
         }
         XCTAssertEqual(i, 9007199254740991)
-        guard case .number(let n2) = maxPlus, case .double = n2.storage else {
-            return XCTFail("expected double storage above I-JSON range")
+        guard case .number(let n2) = maxPlus, case .int(let j) = n2.storage else {
+            return XCTFail("expected exact integer")
         }
+        XCTAssertEqual(j, 9007199254740992)
     }
 
     func testNegativeIJSONMin() throws {

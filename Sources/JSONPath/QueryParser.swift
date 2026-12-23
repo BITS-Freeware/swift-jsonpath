@@ -18,6 +18,8 @@ struct QueryParser {
     var pos: Int = 0
     let maxNestingDepth: Int
     var depth = 0
+    /// How many filter queries were parsed, to number them.
+    var queryCount = 0
 
     init(_ source: String, maxNestingDepth: Int = Query.defaultMaxNestingDepth) {
         self.chars = Array(source.unicodeScalars)
@@ -162,159 +164,57 @@ struct QueryParser {
         case "\"", "'":
             let name = try parseStringLiteral()
             return .name(name)
-        case "-":
-            return try parseIndexOrSlice(negative: true)
-        case ":":
-            return try parseSlice(start: nil)
+        case "-", ":":
+            return try parseIndexOrSlice()
         default:
             if chars[pos].isASCIIDigit {
-                return try parseIndexOrSlice(negative: false)
+                return try parseIndexOrSlice()
             }
             throw QueryError.unexpected(position: pos, got: String(chars[pos]))
         }
     }
 
-    mutating func parseIndexOrSlice(negative: Bool) throws -> Selector {
-        let start = pos
-        var value: Int64 = 0
-        var isNegative = false
-
-        if negative {
-            guard pos < chars.count && chars[pos] == "-" else {
+    /// Parses `start:end:step`, with every part optional, or a single index.
+    mutating func parseIndexOrSlice() throws -> Selector {
+        let start = try parseOptionalInteger()
+        skipWhitespace()
+        guard pos < chars.count, chars[pos] == ":" else {
+            guard let start else {
                 throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
             }
-            pos += 1
-            isNegative = true
+            return .index(start)
         }
-
-        if pos >= chars.count || !chars[pos].isASCIIDigit {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
-        }
-
-        if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
-                throw QueryError.invalidNumber(position: start)
-            }
-            pos += 1
-            value = 0
-        } else {
-            var digits = ""
-            while pos < chars.count && chars[pos].isASCIIDigit {
-                digits.unicodeScalars.append(chars[pos])
-                pos += 1
-            }
-            guard let v = Int64(digits) else {
-                throw QueryError.invalidNumber(position: start)
-            }
-            value = v
-        }
-
-        // `-0` is not a valid index or slice value (RFC 9535: the minus sign
-        // must be followed by a non-zero integer).
-        if isNegative && value == 0 {
-            throw QueryError.invalidNumber(position: start)
-        }
-
-        // Whitespace is allowed between the start integer and the `:`
-        // (e.g. `$[1 :5:2]`).
+        pos += 1
         skipWhitespace()
-        let intVal = isNegative ? -value : value
-        // The I-JSON range applies to both plain indices and slice starts.
-        guard intVal >= ijsonMin && intVal <= ijsonMax else {
-            throw QueryError.outOfRange(position: start)
+        let end = try parseOptionalInteger()
+        skipWhitespace()
+        guard pos < chars.count, chars[pos] == ":" else {
+            return .slice(start: start, end: end, step: nil)
         }
-        if pos < chars.count && chars[pos] == ":" {
-            return try parseSlice(start: intVal)
-        }
-        return .index(intVal)
+        pos += 1
+        skipWhitespace()
+        return .slice(start: start, end: end, step: try parseOptionalInteger())
     }
 
-    mutating func parseSlice(start: Int64?) throws -> Selector {
-        // Consume the first `:`.
-        if start != nil {
-            // We are already past the start integer; the `:` is at pos.
-            pos += 1
-        } else {
-            // We are at the `:` (e.g. `$[:]`, `$[:2]`).
-            guard pos < chars.count && chars[pos] == ":" else {
-                throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
-            }
-            pos += 1
-        }
-        var end: Int64? = nil
-        var step: Int64? = nil
-
-        skipWhitespace()
-        if pos < chars.count && chars[pos] != ":" && chars[pos] != "]" {
-            end = try parseSliceInt()
-            skipWhitespace()
-            if pos < chars.count && chars[pos] == ":" {
-                pos += 1
-                skipWhitespace()
-                if pos < chars.count && chars[pos] != "]" {
-                    step = try parseSliceInt()
-                }
-            }
-        } else if pos < chars.count && chars[pos] == ":" {
-            pos += 1
-            skipWhitespace()
-            if pos < chars.count && chars[pos] != "]" {
-                step = try parseSliceInt()
-            }
-        }
-
-        skipWhitespace()
-        guard pos < chars.count && chars[pos] == "]" else {
-            throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
-        }
-        // The closing `]` is consumed by the caller (parseBracketedSelection),
-        // which owns the bracketed-selection loop.
-
-        return .slice(start: start, end: end, step: step)
-    }
-
-    mutating func parseSliceInt() throws -> Int64 {
+    /// Parses an integer of an index or slice, which has no leading zeros,
+    /// is not `-0`, and is in the I-JSON range. Nil when none starts here.
+    mutating func parseOptionalInteger() throws -> Int64? {
         let start = pos
-        var isNegative = false
-
-        if pos < chars.count && chars[pos] == "-" {
-            pos += 1
-            isNegative = true
-        }
-
-        if pos >= chars.count || !chars[pos].isASCIIDigit {
+        if pos < chars.count, chars[pos] == "-" { pos += 1 }
+        let firstDigit = pos
+        while pos < chars.count, chars[pos].isASCIIDigit { pos += 1 }
+        guard pos > firstDigit else {
+            if pos == start { return nil }
             throw QueryError.unexpected(position: pos, got: pos < chars.count ? String(chars[pos]) : "end of input")
         }
-
-        if chars[pos] == "0" {
-            if pos + 1 < chars.count && chars[pos + 1].isASCIIDigit {
-                throw QueryError.invalidNumber(position: start)
-            }
-            pos += 1
-            if isNegative {
-                // `-0` is not a valid slice value.
-                throw QueryError.invalidNumber(position: start)
-            }
-            return 0
-        }
-
-        var digits = ""
-        while pos < chars.count && chars[pos].isASCIIDigit {
-            digits.unicodeScalars.append(chars[pos])
-            pos += 1
-        }
-        guard let v = Int64(digits) else {
+        if chars[firstDigit] == "0", pos - start > 1 {
             throw QueryError.invalidNumber(position: start)
         }
-        let value = isNegative ? -v : v
-        guard value >= ijsonMin && value <= ijsonMax else {
+        guard let value = Int64(String(scalars: chars[start..<pos])), value >= ijsonMin, value <= ijsonMax else {
             throw QueryError.outOfRange(position: start)
         }
         return value
     }
-
-    // MARK: Filter expression parsing
-
 }
 
 extension Unicode.Scalar {

@@ -84,13 +84,16 @@ extension QueryParser {
 
         // Check for a comparison operator
         skipWhitespace()
-        if let op = try parseComparisonOp() {
-            // It's a comparison-expr: verify left is a valid comparable
+        let opPos = pos
+        if let op = parseComparisonOp() {
+            // `!` applies to a test or to parentheses, not to a comparison.
+            if negated { throw QueryError.invalidFilter(position: opPos) }
             try validateComparable(left, at: savePos)
-            let right = try parseComparable()
-            var expr = FilterExpr.comparison(op, left, right)
-            if negated { expr = .not(expr) }
-            return expr
+            skipWhitespace()
+            let rightPos = pos
+            let right = try parseComparableCandidate()
+            try validateComparable(right, at: rightPos)
+            return .comparison(op, left, right)
         }
 
         // No comparison op: must be a valid test-expr
@@ -102,7 +105,7 @@ extension QueryParser {
         if case .query(let q) = left {
             expr = .exists(q)
         } else if case .function(let f) = left {
-            try validateFunctionInTestExpr(f)
+            try validateFunction(f, returns: .logical, at: savePos)
             expr = .function(f)
         } else {
             throw QueryError.invalidFilter(position: savePos)
@@ -111,8 +114,7 @@ extension QueryParser {
         return expr
     }
 
-    mutating func parseComparisonOp() throws -> ComparisonOp? {
-        skipWhitespace()
+    mutating func parseComparisonOp() -> ComparisonOp? {
         if pos + 1 < chars.count {
             let two = String(scalars: chars[pos..<pos+2])
             switch two {
@@ -160,10 +162,6 @@ extension QueryParser {
             return .query(query)
         case "-":
             return .literal(try parseNumberLiteral())
-        case "[":
-            return .literal(.array(try parseArrayLiteral()))
-        case "{":
-            return .literal(.object(try parseObjectLiteral()))
         default:
             if chars[pos].isASCIIDigit {
                 return .literal(try parseNumberLiteral())
@@ -175,50 +173,6 @@ extension QueryParser {
             throw QueryError.unexpected(position: pos, got: String(chars[pos]))
         }
     }
-
-    /// Parse a comparable (for the right side of a comparison).
-    /// The query must be a singular-query.
-    mutating func parseComparable() throws -> Comparable {
-        skipWhitespace()
-        guard pos < chars.count else {
-            throw QueryError.unexpected(position: pos, got: "end of input")
-        }
-
-        switch chars[pos] {
-        case "\"", "'":
-            let s = try parseStringLiteral()
-            return .literal(.string(s))
-        case "t":
-            try matchKeyword("true")
-            return .literal(.bool(true))
-        case "f":
-            try matchKeyword("false")
-            return .literal(.bool(false))
-        case "n":
-            try matchKeyword("null")
-            return .literal(.null)
-        case "@", "$":
-            let query = try parseFilterQuery()
-            try validateSingularQuery(query)
-            return .query(query)
-        case "-":
-            return .literal(try parseNumberLiteral())
-        case "[":
-            return .literal(.array(try parseArrayLiteral()))
-        case "{":
-            return .literal(.object(try parseObjectLiteral()))
-        default:
-            if chars[pos].isASCIIDigit {
-                return .literal(try parseNumberLiteral())
-            }
-            if isFunctionNameStart(chars[pos]) {
-                let funcCall = try parseFunctionExpr()
-                return .function(funcCall)
-            }
-            throw QueryError.unexpected(position: pos, got: String(chars[pos]))
-        }
-    }
-
 
     /// Validate that a query is a valid comparable (literal, singular-query, or function-expr).
     func validateComparable(_ comp: Comparable, at position: Int) throws {
@@ -226,9 +180,9 @@ extension QueryParser {
         case .literal:
             break
         case .query(let q):
-            try validateSingularQuery(q)
+            try validateSingularQuery(q, at: position)
         case .function(let f):
-            try validateFunctionInComparison(f)
+            try validateFunction(f, returns: .value, at: position)
         }
     }
 
@@ -237,21 +191,21 @@ extension QueryParser {
     /// exactly one value: a single name or index selector. Descendant
     /// segments, wildcards, slices, filters, and multi-selector unions are
     /// not singular.
-    func validateSingularQuery(_ query: QueryRef) throws {
+    func validateSingularQuery(_ query: QueryRef, at position: Int) throws {
         for segment in query.segments {
             // A descendant segment can match values at any depth, so it is
             // never singular.
             guard segment.kind == .child else {
-                throw QueryError.nonSingular(position: 0)
+                throw QueryError.nonSingular(position: position)
             }
             guard segment.selectors.count == 1 else {
-                throw QueryError.nonSingular(position: 0)
+                throw QueryError.nonSingular(position: position)
             }
             switch segment.selectors[0] {
             case .name, .index:
                 break
             case .wildcard, .slice, .filter:
-                throw QueryError.nonSingular(position: 0)
+                throw QueryError.nonSingular(position: position)
             }
         }
     }
@@ -280,39 +234,11 @@ extension QueryParser {
             skipWhitespace()
             if pos >= chars.count { break }
 
-            if chars[pos] == "." {
-                pos += 1
-                let descendant = pos < chars.count && chars[pos] == "."
-                if descendant {
-                    pos += 1
-                    if pos < chars.count && chars[pos] == "*" {
-                        pos += 1
-                        segments.append(Segment(kind: .descendant, selectors: [.wildcard]))
-                    } else if pos < chars.count && chars[pos] == "[" {
-                        let selectors = try parseBracketedSelection()
-                        segments.append(Segment(kind: .descendant, selectors: selectors))
-                    } else {
-                        let name = try parseMemberName()
-                        segments.append(Segment(kind: .descendant, selectors: [.name(name)]))
-                    }
-                } else if pos < chars.count && chars[pos] == "*" {
-                    pos += 1
-                    segments.append(Segment(kind: .child, selectors: [.wildcard]))
-                } else {
-                    let name = try parseMemberName()
-                    segments.append(Segment(kind: .child, selectors: [.name(name)]))
-                }
-            } else if chars[pos] == "[" {
-                let selectors = try parseBracketedSelection()
-                segments.append(Segment(kind: .child, selectors: selectors))
-            } else {
-                break
-            }
+            guard chars[pos] == "." || chars[pos] == "[" else { break }
+            segments.append(try parseSegment())
         }
 
-        return QueryRef(root: root, segments: segments)
+        queryCount += 1
+        return QueryRef(root: root, segments: segments, id: queryCount)
     }
-
-    // MARK: Function expressions
-
 }

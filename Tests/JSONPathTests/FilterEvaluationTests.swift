@@ -139,26 +139,17 @@ final class FilterEvaluationTests: XCTestCase {
     // MARK: - Deep equality
 
     func testEqualsArray() throws {
-        let got = try values("$[?@.a == [1,2]]", "[{\"a\":[1,2]}]")
-        XCTAssertEqual(got, [
-            .object([("a", .array([.number(Number(.int(1))), .number(Number(.int(2)))]))])
-        ])
-    }
-
-    func testEqualsArrayMismatch() throws {
-        let got = try values("$[?@.a == [1,3]]", "[{\"a\":[1,2]}]")
-        XCTAssertEqual(got, [])
+        // Array and object literals are not in the grammar of RFC 9535, but
+        // two queries can select them.
+        XCTAssertThrowsError(try Query("$[?@.a == [1,2]]"))
+        let got = try values("$[?@.a == @.b].id", "[{\"id\":1,\"a\":[1,2],\"b\":[1,2]},{\"id\":2,\"a\":[1,2],\"b\":[1,3]}]")
+        XCTAssertEqual(got, [.number(Number(.int(1)))])
     }
 
     func testEqualsObject() throws {
-        let got = try values("$[?@.a == {\"x\":1}]", "[{\"a\":{\"x\":1}}]")
-        XCTAssertEqual(got, [
-            .object([("a", .object([("x", .number(Number(.int(1))))]))])])
-    }
-
-    func testEqualsObjectMismatch() throws {
-        let got = try values("$[?@.a == {\"x\":2}]", "[{\"a\":{\"x\":1}}]")
-        XCTAssertEqual(got, [])
+        XCTAssertThrowsError(try Query("$[?@.a == {\"x\":1}]"))
+        let got = try values("$[?@.a == @.b].id", "[{\"id\":1,\"a\":{\"x\":1},\"b\":{\"x\":1}},{\"id\":2,\"a\":{\"x\":1},\"b\":{\"x\":2}}]")
+        XCTAssertEqual(got, [.number(Number(.int(1)))])
     }
 
     // MARK: - Logical operators

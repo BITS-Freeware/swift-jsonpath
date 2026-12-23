@@ -139,29 +139,11 @@ enum ConformanceRunner {
         }
     }
 
-    /// Converts a JSONSerialization `Any` into a `Value` by re-serializing
-    /// it to JSON and parsing it with the library's own strict reader.
-    ///
-    /// This is portable (no CoreFoundation) and guarantees the expected
-    /// values use exactly the same number semantics as the documents:
-    /// the reader stores I-JSON integers as `Int64` and everything else
-    /// as `Double`, so `1 == 1.0` and `1 != "1"` behave identically on
-    /// both sides of the comparison.
+    /// Converts a `JSONSerialization` object into a `Value` with the
+    /// library's own bridge, so that both sides of a comparison have the
+    /// same number semantics on every platform.
     private static func value(from any: Any) throws -> Value {
-        // JSONSerialization only serializes top-level arrays and objects.
-        // Wrap a fragment (scalar) in an array, then unwrap it after
-        // parsing.
-        let isFragment = !(any is [Any]) && !(any is [String: Any])
-        let payload: Any = isFragment ? [any] : any
-        let data = try JSONSerialization.data(withJSONObject: payload, options: [])
-        let parsed = try JSONReader().parse(data)
-        if isFragment {
-            guard case .array(let elements) = parsed, elements.count == 1 else {
-                throw QueryError.unexpected(position: -1, got: "expected a single value")
-            }
-            return elements[0]
-        }
-        return parsed
+        try Value(json: any)
     }
 }
 

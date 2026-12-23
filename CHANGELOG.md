@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Queries are parsed as Unicode scalars: string literals starting with a
   combining mark, escapes followed by one, and CRLF whitespace are
   accepted. `QueryError` positions are scalar offsets.
-- `NormalizedPath(string:)` rejects indices with a sign or leading zeros.
+- `NormalizedPath(string:)` accepts only normalized paths, of which a location
+  has one: no other quotes, needless escapes, signs, or leading zeros.
 - `QueryError` has a new case, `nestingTooDeep(position:)`, and `JSONError.Kind`
   has `nestingTooDeep`; exhaustive `switch` statements over them need a case.
 - The `jsonpath-benchmark` product is gone. The `Benchmark` target remains:
@@ -53,10 +54,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `Value(json:)` and `Value(encodable:)` read a `Double` back as itself on
+  Apple platforms, where Foundation writes `1.1` as `1.1000000000000001`.
+- A slice can be followed by another selector: `$[1:3, 0]` was refused.
+- `$[-10::-1]` selects nothing when the array has fewer than 10 elements. It
+  selected the first one.
+- `length()` of an object is its number of members. It was Nothing.
+- Function expressions are checked on both sides of a comparison and inside
+  other functions, and by the types of RFC 9535 2.4.3: `$[?1 == count(1)]`,
+  `$[?match(@.*, 'a')]`, and `$[?count(count(@.*)) == 1]` are errors, and
+  `$[?match(@.a, null)]` is not. The error is a `QueryError`; it used to be of
+  a type that is not public.
+- `$[?!@.a == 1]` and array or object literals in a filter are errors, as the
+  grammar has neither.
+- Numbers keep every digit. An integer beyond 2^53 was rounded, so that
+  `$[?@.id == 9007199254740993]` could not be written, two identifiers that
+  differ in the last digits were equal, and `single` failed to decode them.
+- The reader refuses a lone low surrogate escape (`"\udc00"`), as documented.
+- `Value(json:)` sorts members by key, as documented.
 - Canonically equivalent patterns (for example a precomposed and a
   decomposed `é`) no longer share one cached compiled program.
 - README now states Swift 5.10 or later, and the documentation describes the
   reader's I-JSON rules (duplicate names and lone surrogates are rejected).
+
+### Performance
+
+- Reading a document is 3 to 4 times as fast, and `$..name` twice.
+- Comparing two large objects takes linear time, and a query that starts at
+  `$` inside a filter runs once instead of once for each node.
+
+### Added
+
+- `QueryError.invalidFunction(position:reason:)`. An exhaustive `switch` needs
+  a case for it.
+- `Number.text`; `NormalizedPath` and `ResultNode` are `Hashable`, and
+  `Query`, `Number`, and `NormalizedPath` have a `description`.
 
 ## [0.1.0] - 2026-12-03
 

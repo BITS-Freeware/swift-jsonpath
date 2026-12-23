@@ -8,9 +8,9 @@
 
 /// A location in a document, as a sequence of member and index steps.
 /// The empty path (no steps) is the document root, rendered as `$`.
-public struct NormalizedPath: Equatable, Sendable {
+public struct NormalizedPath: Equatable, Hashable, Sendable, CustomStringConvertible {
     /// One step of a normalized path.
-    public enum Step: Equatable, Sendable {
+    public enum Step: Equatable, Hashable, Sendable {
         /// A member of an object, rendered `$['name']`.
         case member(String)
         /// An element of an array, rendered `$[index]`.
@@ -22,6 +22,13 @@ public struct NormalizedPath: Equatable, Sendable {
             case (.member(let a), .member(let b)): return a.hasSameScalars(as: b)
             case (.index(let a), .index(let b)): return a == b
             default: return false
+            }
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            switch self {
+            case .member(let name): hasher.combine(ScalarKey(name))
+            case .index(let i): hasher.combine(i)
             }
         }
     }
@@ -41,6 +48,8 @@ public struct NormalizedPath: Equatable, Sendable {
     public func appending(_ step: Step) -> NormalizedPath {
         NormalizedPath(steps: steps + [step])
     }
+
+    public var description: String { string }
 
     /// Renders the path in the normalized `$['a'][0]` form.
     public var string: String {
@@ -83,7 +92,8 @@ public struct NormalizedPath: Equatable, Sendable {
     // MARK: - Parsing
 
     /// Parses a normalized path string into its steps. Returns `nil` if
-    /// the string is not a well-formed normalized path.
+    /// the string is not a normalized path. A location has only one, so
+    /// `$["a"]` or an escape that is not needed is refused.
     public init?(string: String) {
         // An ArraySlice, so `removeFirst()` is O(1) rather than O(n).
         var chars = ArraySlice(string.unicodeScalars)
@@ -152,6 +162,7 @@ public struct NormalizedPath: Equatable, Sendable {
             }
         }
         self.init(steps: steps)
+        guard self.string.hasSameScalars(as: string) else { return nil }
     }
 
     // MARK: - Escaping
