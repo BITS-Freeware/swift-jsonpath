@@ -6,9 +6,8 @@
 //   allows them; see the `JSONReader` documentation.
 // - Nesting deeper than `maxDepth` (default 512) throws `.nestingTooDeep`
 //   instead of exhausting the stack.
-// - Integers in the I-JSON range (RFC 7493) are stored exactly as
-//   `Int64`; every other number is `Double`.
-// - Errors carry the line, column and byte offset of the problem.
+// - Numbers keep every digit (see `Number`).
+// - Errors carry the line, column, and byte offset of the problem.
 
 import Foundation
 
@@ -17,7 +16,7 @@ import Foundation
 /// The reader follows RFC 8259 with the I-JSON (RFC 7493) restrictions that
 /// matter for JSONPath: duplicate member names and unpaired surrogate
 /// escapes (`"\ud800"`) are rejected, which RFC 8259 itself would allow.
-/// Numbers in the I-JSON integer range are kept exactly.
+/// Numbers keep every digit; one beyond the range of `Double` is an error.
 public struct JSONReader: Sendable {
     /// The default limit on array/object nesting.
     public static let defaultMaxDepth = 512
@@ -60,10 +59,6 @@ private struct Parser {
     var index = 0
     var line = 1
     var column = 1
-    /// Member names of each object on the parse stack, innermost last.
-    /// Keys are UTF-8 bytes: names differ when their scalars differ,
-    /// even if Swift would call the strings canonically equivalent.
-    var objectKeyStack: [Set<[UInt8]>] = []
 
     let maxDepth: Int
     var depth = 0
@@ -133,13 +128,15 @@ private struct Parser {
 
     mutating func parseLiteral(_ literal: String, _ value: Value) throws -> Value {
         let start = index
+        var length = 0
         for expected in literal.utf8 {
-            guard !atEnd, bytes[index] == expected else {
-                index = start
+            guard start + length < bytes.count, bytes[start + length] == expected else {
                 throw error(.unexpectedCharacter)
             }
-            advance()
+            length += 1
         }
+        index += length
+        column += length
         return value
     }
 
@@ -148,8 +145,8 @@ private struct Parser {
         defer { depth -= 1 }
         advance() // {
         var members: [(String, Value)] = []
-        objectKeyStack.append(Set())
-        defer { objectKeyStack.removeLast() }
+        // The names so far, once there are more than a few.
+        var names: Set<ScalarKey> = []
         skipWhitespace()
         if !atEnd, bytes[index] == 0x7D {
             advance()
@@ -161,11 +158,14 @@ private struct Parser {
                 throw error(.unexpectedCharacter)
             }
             let key = try parseString()
-            let keyBytes = Array(key.utf8)
-            if objectKeyStack[objectKeyStack.count - 1].contains(keyBytes) {
-                throw error(.duplicateMemberName)
+            let isRepeated: Bool
+            if members.count < 8 {
+                isRepeated = members.contains { $0.0.hasSameScalars(as: key) }
+            } else {
+                if names.isEmpty { names = Set(members.map { ScalarKey($0.0) }) }
+                isRepeated = !names.insert(ScalarKey(key)).inserted
             }
-            objectKeyStack[objectKeyStack.count - 1].insert(keyBytes)
+            if isRepeated { throw error(.duplicateMemberName) }
             skipWhitespace()
             guard !atEnd, bytes[index] == 0x3A else { // :
                 throw error(.unexpectedCharacter)
@@ -214,81 +214,64 @@ private struct Parser {
 
     mutating func parseString() throws -> String {
         advance() // opening quote
-        var codePoints: [UInt32] = []
+        var text: [UInt8] = []
         while true {
+            // Copy up to the next quote, escape, or error in one go. A
+            // string has no line breaks, so only the column moves.
+            let start = index
+            while !atEnd, bytes[index] != 0x22, bytes[index] != 0x5C, bytes[index] >= 0x20 {
+                let length = bytes[index] < 0x80 ? 1 : try utf8SequenceLength(at: index)
+                index += length
+                column += length
+            }
             guard !atEnd else { throw error(.unexpectedEnd) }
-            let b = bytes[index]
-            if b == 0x22 { // "
+            switch bytes[index] {
+            case 0x22: // "
+                defer { advance() }
+                if text.isEmpty { return String(decoding: bytes[start..<index], as: UTF8.self) }
+                text += bytes[start..<index]
+                return String(decoding: text, as: UTF8.self)
+            case 0x5C: // \
+                text += bytes[start..<index]
                 advance()
-                return String(utf16CodeUnits: utf16(codePoints), count: utf16(codePoints).count)
-            }
-            if b == 0x5C { // \
-                advance()
-                guard !atEnd else { throw error(.unexpectedEnd) }
-                let e = advance()
-                switch e {
-                case 0x22: codePoints.append(0x22)
-                case 0x5C: codePoints.append(0x5C)
-                case 0x2F: codePoints.append(0x2F)
-                case 0x62: codePoints.append(0x08)
-                case 0x66: codePoints.append(0x0C)
-                case 0x6E: codePoints.append(0x0A)
-                case 0x72: codePoints.append(0x0D)
-                case 0x74: codePoints.append(0x09)
-                case 0x75: // u
-                    let unit = try parseHex4()
-                    // A high surrogate must be followed by a low
-                    // surrogate to form a valid code point.
-                    if unit >= 0xD800 && unit <= 0xDBFF {
-                        guard !atEnd, bytes[index] == 0x5C,
-                              index + 1 < bytes.count, bytes[index + 1] == 0x75
-                        else { throw error(.invalidEscape) }
-                        advance() // \
-                        advance() // u
-                        let low = try parseHex4()
-                        guard low >= 0xDC00 && low <= 0xDFFF else {
-                            throw error(.invalidEscape)
-                        }
-                        let cp = 0x10000
-                            + ((UInt32(unit - 0xD800) << 10) | UInt32(low - 0xDC00))
-                        codePoints.append(cp)
-                    } else {
-                        codePoints.append(UInt32(unit))
-                    }
-                default:
-                    throw error(.invalidEscape)
-                }
-                continue
-            }
-            if b < 0x20 {
+                text += UTF8.encode(try parseEscape())!
+            default:
                 throw error(.unescapedControlCharacter)
-            }
-            let (cp, length) = try decodeUTF8CodePoint(at: index)
-            codePoints.append(cp)
-            for _ in 0..<length {
-                if !atEnd && bytes[index] == 0x0A {
-                    line += 1
-                    column = 1
-                } else {
-                    column += 1
-                }
-                index += 1
             }
         }
     }
 
-    private func utf16(_ codePoints: [UInt32]) -> [UInt16] {
-        var units: [UInt16] = []
-        for cp in codePoints {
-            if cp <= 0xFFFF {
-                units.append(UInt16(cp))
-            } else {
-                let v = cp - 0x10000
-                units.append(UInt16(0xD800 + (v >> 10)))
-                units.append(UInt16(0xDC00 + (v & 0x3FF)))
+    /// Reads an escape after its backslash.
+    private mutating func parseEscape() throws -> Unicode.Scalar {
+        guard !atEnd else { throw error(.unexpectedEnd) }
+        switch advance() {
+        case 0x22: return "\""
+        case 0x5C: return "\\"
+        case 0x2F: return "/"
+        case 0x62: return "\u{08}"
+        case 0x66: return "\u{0C}"
+        case 0x6E: return "\n"
+        case 0x72: return "\r"
+        case 0x74: return "\t"
+        case 0x75: // u
+            let unit = UInt32(try parseHex4())
+            if let scalar = Unicode.Scalar(unit) { return scalar }
+            // A high surrogate must be followed by a low one, which cannot
+            // stand on its own.
+            guard unit <= 0xDBFF, index + 1 < bytes.count, bytes[index] == 0x5C, bytes[index + 1] == 0x75 else {
+                throw error(.invalidEscape)
             }
+            advance() // \
+            advance() // u
+            let low = UInt32(try parseHex4())
+            guard (0xDC00...0xDFFF).contains(low),
+                  let scalar = Unicode.Scalar(0x10000 + ((unit - 0xD800) << 10 | (low - 0xDC00))) else {
+                throw error(.invalidEscape)
+            }
+            return scalar
+        default:
+            throw error(.invalidEscape)
         }
-        return units
     }
 
     private mutating func parseHex4() throws -> UInt16 {
@@ -308,11 +291,9 @@ private struct Parser {
         return value
     }
 
-    /// Decodes one UTF-8 code point starting at `index` without
-    /// advancing. Returns the code point and the sequence length.
-    private func decodeUTF8CodePoint(at start: Int) throws -> (UInt32, Int) {
+    /// The length of the valid multi-byte UTF-8 sequence at `start`.
+    private func utf8SequenceLength(at start: Int) throws -> Int {
         let b0 = bytes[start]
-        if b0 < 0x80 { return (UInt32(b0), 1) }
         let length: Int
         let min: UInt32
         if b0 & 0xE0 == 0xC0 { length = 2; min = 0x0080 }
@@ -329,7 +310,7 @@ private struct Parser {
         guard code >= min, code <= 0x10FFFF,
               !(code >= 0xD800 && code <= 0xDFFF)
         else { throw error(.invalidUTF8) }
-        return (code, length)
+        return length
     }
 
     mutating func parseNumber() throws -> Value {
@@ -353,9 +334,7 @@ private struct Parser {
                 advance()
             }
         }
-        var isDouble = false
         if !atEnd, bytes[index] == 0x2E { // .
-            isDouble = true
             advance()
             guard !atEnd, (0x30...0x39).contains(bytes[index]) else {
                 throw error(.invalidNumber)
@@ -365,7 +344,6 @@ private struct Parser {
             }
         }
         if !atEnd, bytes[index] == 0x65 || bytes[index] == 0x45 { // e E
-            isDouble = true
             advance()
             if !atEnd, bytes[index] == 0x2B || bytes[index] == 0x2D {
                 advance()
@@ -378,18 +356,9 @@ private struct Parser {
             }
         }
         let text = String(decoding: bytes[start..<index], as: UTF8.self)
-        if !isDouble, let i = Int64(text) {
-            if i >= Self.ijsonMin, i <= Self.ijsonMax {
-                return .number(Number(.int(i)))
-            }
-        }
-        guard let d = Double(text), d.isFinite else {
+        guard let number = Number(jsonText: text), number.doubleValue.isFinite else {
             throw error(.invalidNumber)
         }
-        return .number(Number(.double(d)))
+        return .number(number)
     }
-
-    /// I-JSON range (RFC 7493): -(2^53)+1 ... 2^53-1.
-    static let ijsonMin = Int64(-(1 << 53)) + 1
-    static let ijsonMax = Int64(1 << 53) - 1
 }

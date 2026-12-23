@@ -49,3 +49,17 @@ toolchain).
   candidate is tested with an I-Regexp match, which is far more work
   than a numeric or boolean comparison. This is expected and is the
   cost of the function extension, not a defect.
+
+## Since 0.1.0
+
+On 2026-12-23 the evaluator was changed to pass on nodes one at a time, with
+paths as links to the parent and without paths inside filters. On one Linux
+machine (compare these with each other only), for a document of 6.7 MB with
+100,000 objects:
+
+| | before (ms) | after (ms) |
+|---|---:|---:|
+| Read the document | 278 | 78 |
+| `$..id` | 110 | 56 |
+| `$[?@.score > 1000 && @.id < 90000]` | 118 | 48 |
+| `$[?match(@.name, 'user.*9')]` | 176 | 140 |

@@ -6,11 +6,13 @@
 // evaluated until M3 and later.
 
 /// A parsed JSONPath query.
-public struct Query: Sendable {
+public struct Query: Sendable, CustomStringConvertible {
     /// The original source text.
     public let source: String
     /// The parsed segments, in order.
     public let segments: [Segment]
+
+    public var description: String { source }
 
     init(source: String, segments: [Segment]) {
         self.source = source
@@ -18,8 +20,7 @@ public struct Query: Sendable {
     }
 
     /// The default limit on nesting inside a query (parenthesised
-    /// groups, nested filter queries, function calls and array/object
-    /// literals).
+    /// groups, nested filter queries, and function calls).
     public static let defaultMaxNestingDepth = 256
 
     /// Parses `source` into a query, with the default nesting limit.
@@ -97,7 +98,9 @@ public indirect enum Comparable: Sendable {
     case function(FunctionCall)
 }
 
-/// A JSON literal usable in a filter.
+/// A literal of a filter: a number, a string, `true`, `false`, or `null`.
+/// RFC 9535 has no array and object literals, so the parser never makes
+/// those two.
 public enum Literal: Sendable {
     case number(Number)
     case string(String)
@@ -145,6 +148,8 @@ public struct QueryRef: Sendable {
     /// The segments of the referenced query, reusing the main query's
     /// segment model so descendant (`..`) segments are preserved.
     public let segments: [Segment]
+    /// A number of its own among the filter queries of one query.
+    let id: Int
 }
 
 /// A function call: `name(args)`.
@@ -185,7 +190,10 @@ public enum QueryError: Error, Equatable, Sendable {
     case invalidFilter(position: Int)
     /// A comparison operand that is not a singular query at `position`.
     case nonSingular(position: Int)
-    /// A feature that is not implemented yet.
+    /// A function expression that does not exist or is not well-typed
+    /// (RFC 9535 2.4.3), such as `count(1)`.
+    case invalidFunction(position: Int, reason: String)
+    /// No longer used.
     case notImplemented
     /// The query nests deeper than the parser's limit, at `position`.
     case nestingTooDeep(position: Int)

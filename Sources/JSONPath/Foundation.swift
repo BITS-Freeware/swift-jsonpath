@@ -15,7 +15,7 @@ extension Value {
     /// This is the same reader the library uses everywhere else. It applies
     /// the I-JSON (RFC 7493) restrictions that RFC 8259 leaves optional:
     /// duplicate member names and unpaired surrogate escapes are rejected.
-    /// Numbers keep their exact value, and nesting deeper than `maxDepth`
+    /// Numbers keep every digit, and nesting deeper than `maxDepth`
     /// throws `JSONError` with kind `.nestingTooDeep`.
     public init(data: Data) throws {
         self = try JSONReader().parse(data)
@@ -45,11 +45,9 @@ extension Value {
     /// with string keys. Anything else throws `FoundationError`.
     ///
     /// Two caveats inherited from `JSONSerialization`:
-    /// - Numbers are carried at `Double` precision. An integer that is
-    ///   exactly representable as a `Double` and fits in `Int64` is
-    ///   stored as `.int`; everything else as `.double`. A JSON `1.0`
-    ///   therefore becomes `.int(1)`, which compares equal to it
-    ///   (RFC 9535 compares numbers by value).
+    /// - Decimals are carried at `Double` precision, and a JSON `1.0`
+    ///   becomes `.int(1)`, which compares equal to it (RFC 9535 compares
+    ///   numbers by value).
     /// - Dictionary member order is unspecified, so object members are
     ///   stored sorted by key.
     public init(json: Any) throws {
@@ -67,7 +65,7 @@ extension Value {
         guard JSONSerialization.isValidJSONObject(wrapped) else {
             throw FoundationError(.unsupportedType)
         }
-        let data = try JSONSerialization.data(withJSONObject: wrapped)
+        let data = try JSONSerialization.data(withJSONObject: wrapped, options: .sortedKeys)
         // One extra level for the wrapper array added above.
         let array = try JSONReader(maxDepth: JSONReader.defaultMaxDepth + 1).parse(data)
         guard case .array(let elements) = array, elements.count == 1 else {
@@ -145,7 +143,7 @@ public struct JSONSerializer: Sendable {
         case .bool(let b):
             out += b ? "true" : "false"
         case .number(let n):
-            writeNumber(n, into: &out)
+            out += n.text
         case .string(let s):
             writeString(s, into: &out)
         case .array(let elements):
@@ -164,25 +162,6 @@ public struct JSONSerializer: Sendable {
                 write(member.1, into: &out)
             }
             out += "}"
-        }
-    }
-
-    private func writeNumber(_ number: Number, into out: inout String) {
-        switch number.storage {
-        case .int(let i):
-            out += String(i)
-        case .double(let d):
-            if d.isNaN || d.isInfinite {
-                // Not representable in JSON; write null rather than
-                // crashing. Such values cannot come from the strict
-                // reader, only from a `JSONSerialization` bridge.
-                out += "null"
-            } else if d == d.rounded(), abs(d) < 1e15 {
-                // Render integral doubles without a fractional part.
-                out += String(Int64(d))
-            } else {
-                out += String(d)
-            }
         }
     }
 

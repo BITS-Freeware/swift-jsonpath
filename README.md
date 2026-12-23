@@ -3,13 +3,21 @@
 JSONPath (RFC 9535) for Swift: parse a query once, run it against any JSON
 value, and get back the matching nodes with their normalized paths. Includes
 the standard function extensions (`length`, `count`, `match`, `search`,
-`value`) and I-Regexp (RFC 9485). No dependencies. Works on macOS, iOS and
-Linux.
+`value`) and I-Regexp (RFC 9485). No dependencies. Works on macOS, iOS, and
+Linux. It passes all 738 cases of the JSONPath Compliance Test Suite.
 
 ## Requirements
 
 - Swift 5.10 or later
 - macOS, iOS, or Linux (Foundation only)
+
+## Installation
+
+```swift
+.package(url: "https://github.com/BITS-Freeware/swift-jsonpath.git", from: "0.1.0"),
+// and in your target:
+.product(name: "JSONPath", package: "swift-jsonpath"),
+```
 
 ## Usage
 
@@ -18,7 +26,7 @@ Linux.
 ```swift
 import JSONPath
 
-let document = try Value(data: Data(#"
+let document = try Value(data: Data(#"""
 {
   "store": {
     "book": [
@@ -27,7 +35,7 @@ let document = try Value(data: Data(#"
     ]
   }
 }
-"#.utf8))
+"""#.utf8))
 
 let query = try Query("$.store.book[*].title")
 let titles = try query.values(in: document)   // [.string("A"), .string("B")]
@@ -104,7 +112,7 @@ let data = JSONSerializer().data(for: document)
 ## Errors
 
 - `QueryError` — the query source is not a valid JSONPath query.
-- `JSONError` — the JSON data is not valid JSON (carries line, column and
+- `JSONError` — the JSON data is not valid JSON (carries line, column, and
   byte offset).
 - `FoundationError` — a Foundation bridge failure (`.unsupportedType` for a
   type `JSONSerialization` cannot write, `.resultCount` when `single` gets
@@ -134,6 +142,10 @@ MIT. See `LICENSE`.
   (large counted repetitions) are treated as invalid. `^` and `$` are
   accepted as start and end assertions, as the compliance suite expects; see
   `docs/decisions/0003-iregexp-engine.md`.
+- **Numbers** keep every digit and compare by their exact value, also beyond
+  2^53 and `Int64`. One beyond the range of `Double` in a document is an error.
+- **Whitespace.** RFC 9535 allows none inside the brackets of a query in a
+  comparison (`@[ 'a' ] == 1`). It is accepted here, as in every other place.
 - **Strings.** Strings and member names compare as sequences of Unicode
   scalars, with no normalization (RFC 9535): `"\u00e9"` and `"e\u0301"`
   are different names.

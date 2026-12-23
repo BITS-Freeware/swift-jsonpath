@@ -12,7 +12,7 @@ Both count nesting and throw an ordinary error when a limit is passed:
 `Query.init` to 256 (`QueryError.nestingTooDeep`). Both limits are
 parameters with defaults, so existing calls compile unchanged. The query
 limit counts parenthesised groups, bracketed selections (nested filter
-queries), function calls and array/object literals. Evaluation recursion
+queries), and function calls. Evaluation recursion
 is bounded by these limits for parsed input. Values built by hand in code
 are not limited.
 

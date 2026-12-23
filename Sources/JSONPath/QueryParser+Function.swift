@@ -242,23 +242,11 @@ extension QueryParser {
             }
         }
 
-        let numStr = (isNegative ? "-" : "") + intPart + (hasFrac ? "." + fracPart : "") + (hasExp ? "e" + (expNegative ? "-" : "") + expPart : "")
-        guard let doubleVal = Double(numStr) else {
+        let text = (isNegative ? "-" : "") + intPart + (hasFrac ? "." + fracPart : "") + (hasExp ? "e" + (expNegative ? "-" : "") + expPart : "")
+        guard let number = Number(jsonText: text) else {
             throw QueryError.invalidNumber(position: start)
         }
-
-        if !hasFrac && !hasExp {
-            guard let intVal = Int64(intPart) else {
-                throw QueryError.invalidNumber(position: start)
-            }
-            let value = isNegative ? -intVal : intVal
-            guard value >= ijsonMin && value <= ijsonMax else {
-                throw QueryError.outOfRange(position: start)
-            }
-            return .number(Number(.int(value)))
-        } else {
-            return .number(Number(.double(doubleVal)))
-        }
+        return .number(number)
     }
 
     // MARK: Member name
