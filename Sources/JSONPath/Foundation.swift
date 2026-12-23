@@ -71,7 +71,23 @@ extension Value {
         guard case .array(let elements) = array, elements.count == 1 else {
             throw FoundationError(.unsupportedType)
         }
-        return elements[0]
+        return elements[0].withoutFoundationDigits()
+    }
+
+    /// Undoes how Foundation on Apple platforms writes a `Double`: with 17
+    /// digits, so `1.1` comes out as `1.1000000000000001`. This reader keeps
+    /// every digit, and would make that a number other than `1.1`.
+    fileprivate func withoutFoundationDigits() -> Value {
+        switch self {
+        case .number(let number):
+            return .number(number.withoutFoundationDigits())
+        case .array(let elements):
+            return .array(elements.map { $0.withoutFoundationDigits() })
+        case .object(let members):
+            return .object(members.map { ($0.0, $0.1.withoutFoundationDigits()) })
+        case .null, .bool, .string:
+            return self
+        }
     }
 }
 
@@ -92,6 +108,16 @@ public struct FoundationError: Error, Equatable, Sendable {
     }
 }
 
+extension Number {
+    /// The plain `Double`, when these are the 17 digits that Foundation
+    /// writes for it. A `Decimal` with other digits keeps them.
+    func withoutFoundationDigits() -> Number {
+        let plain = Number(.double(doubleValue))
+        guard self != plain, let written = Number(jsonText: String(format: "%.17g", doubleValue)) else { return self }
+        return self == written ? plain : self
+    }
+}
+
 // MARK: - Value from Encodable
 
 extension Value {
@@ -99,7 +125,7 @@ extension Value {
     /// the strict reader.
     public init<T: Encodable>(encodable: T) throws {
         let data = try JSONEncoder().encode(encodable)
-        self = try Value(data: data)
+        self = try Value(data: data).withoutFoundationDigits()
     }
 }
 

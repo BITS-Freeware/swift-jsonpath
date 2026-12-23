@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `Value(json:)` and `Value(encodable:)` read a `Double` back as itself on
+  Apple platforms, where Foundation writes `1.1` as `1.1000000000000001`.
 - A slice can be followed by another selector: `$[1:3, 0]` was refused.
 - `$[-10::-1]` selects nothing when the array has fewer than 10 elements. It
   selected the first one.
