@@ -5,11 +5,11 @@ import XCTest
 /// What RFC 9535 requires and the compliance suite does not test.
 final class SpecificationTests: XCTestCase {
     private func paths(_ query: String, _ document: String) throws -> [String] {
-        try Query(query).evaluate(in: Value(data: Data(document.utf8))).map(\.path.string)
+        try JSONPathQuery(query).evaluate(in: JSONValue(data: Data(document.utf8))).map(\.path.string)
     }
 
-    private func error(_ query: String) -> QueryError? {
-        do { _ = try Query(query) } catch { return error as? QueryError }
+    private func error(_ query: String) -> JSONPathError? {
+        do { _ = try JSONPathQuery(query) } catch { return error as? JSONPathError }
         return nil
     }
 
@@ -19,7 +19,7 @@ final class SpecificationTests: XCTestCase {
         XCTAssertEqual(try paths("$[1:3, 0]", "[1,2,3]"), ["$[1]", "$[2]", "$[0]"])
         XCTAssertEqual(try paths("$[ : , ::2 , 'a', :1: ]", "[1,2]"), ["$[0]", "$[1]", "$[0]", "$[0]"])
         for bad in ["$[1:2 3]", "$[1:2:3:4]", "$[:-]", "$[1:-0]", "$[::01]", "$[1:9007199254740992]", "$[-]"] {
-            XCTAssertThrowsError(try Query(bad), bad)
+            XCTAssertThrowsError(try JSONPathQuery(bad), bad)
         }
     }
 
@@ -36,7 +36,7 @@ final class SpecificationTests: XCTestCase {
     /// The algorithm of RFC 9535 2.3.4.2.2, for every small slice.
     func testEverySmallSlice() throws {
         for count in 0...4 {
-            let document = Value.array((0..<count).map { .number(Number(.int(Int64($0)))) })
+            let document = JSONValue.array((0..<count).map { .number(JSONNumber(.int(Int64($0)))) })
             for start in -6...6 {
                 for end in -6...6 {
                     for step in [-3, -2, -1, 0, 1, 2, 3] {
@@ -50,7 +50,7 @@ final class SpecificationTests: XCTestCase {
                             while i > min(max(normalize(end), -1), count - 1) { expected.append(i); i += step }
                         }
                         let query = "$[\(start):\(end):\(step)]"
-                        XCTAssertEqual(try Query(query).values(in: document), expected.map { .number(Number(.int(Int64($0)))) }, "\(query) of \(count)")
+                        XCTAssertEqual(try JSONPathQuery(query).values(in: document), expected.map { .number(JSONNumber(.int(Int64($0)))) }, "\(query) of \(count)")
                     }
                 }
             }
@@ -111,9 +111,9 @@ final class SpecificationTests: XCTestCase {
         XCTAssertEqual(try paths("$[?@.id == 12345678901234567890]", document), ["$[2]"])
         XCTAssertEqual(try paths("$[?@.id > 12345678901234567890]", document), ["$[3]"])
         struct Item: Decodable, Equatable { let id: UInt64 }
-        let value = try Value(data: Data(document.utf8))
-        XCTAssertEqual(try Query("$[0]").single(Item.self, in: value), Item(id: 9_007_199_254_740_993))
-        XCTAssertEqual(try Query("$[2]").single(Item.self, in: value), Item(id: 12_345_678_901_234_567_890))
+        let value = try JSONValue(data: Data(document.utf8))
+        XCTAssertEqual(try JSONPathQuery("$[0]").single(Item.self, in: value), Item(id: 9_007_199_254_740_993))
+        XCTAssertEqual(try JSONPathQuery("$[2]").single(Item.self, in: value), Item(id: 12_345_678_901_234_567_890))
         XCTAssertEqual(String(decoding: JSONSerializer().data(for: value), as: UTF8.self), document)
     }
 
@@ -121,7 +121,7 @@ final class SpecificationTests: XCTestCase {
         let ascending = ["-1e400000", "-12345678901234567891", "-12345678901234567890", "-9223372036854775809", "-9223372036854775808", "-1.5", "-1e-400",
                          "0", "1e-401", "1e-400", "0.1", "0.10000000000000000001", "1", "9007199254740992", "9007199254740993",
                          "9223372036854775807", "9223372036854775808", "12345678901234567890", "12345678901234567890.5"].dropFirst()
-        let numbers = try ascending.map { try XCTUnwrap(Number(jsonText: $0)) }
+        let numbers = try ascending.map { try XCTUnwrap(JSONNumber(jsonText: $0)) }
         for (i, a) in numbers.enumerated() {
             for (j, b) in numbers.enumerated() {
                 XCTAssertEqual(a < b, i < j, "\(a) < \(b)")
@@ -129,7 +129,7 @@ final class SpecificationTests: XCTestCase {
             }
         }
         for (a, b) in [("1", "1.0"), ("1e2", "100"), ("9007199254740993", "9007199254740993.0"), ("-0", "0"), ("0e99", "0"), ("1e20", "100000000000000000000")] {
-            let (x, y) = (try XCTUnwrap(Number(jsonText: a)), try XCTUnwrap(Number(jsonText: b)))
+            let (x, y) = (try XCTUnwrap(JSONNumber(jsonText: a)), try XCTUnwrap(JSONNumber(jsonText: b)))
             XCTAssertEqual(x, y)
             XCTAssertEqual(x.hashValue, y.hashValue)
             XCTAssertFalse(x < y || y < x)
@@ -172,17 +172,17 @@ final class SpecificationTests: XCTestCase {
     // MARK: - Speed
 
     func testLargeObjectsCompareInLinearTime() throws {
-        let members = (0..<50_000).map { ("key \($0)", Value.number(Number(.int(Int64($0))))) }
-        let document = Value.array([.object([("a", .object(members)), ("b", .object(members.reversed()))])])
+        let members = (0..<50_000).map { ("key \($0)", JSONValue.number(JSONNumber(.int(Int64($0))))) }
+        let document = JSONValue.array([.object([("a", .object(members)), ("b", .object(members.reversed()))])])
         let start = Date()
-        XCTAssertEqual(try Query("$[?@.a == @.b]").evaluate(in: document).count, 1)
+        XCTAssertEqual(try JSONPathQuery("$[?@.a == @.b]").evaluate(in: document).count, 1)
         XCTAssertLessThan(Date().timeIntervalSince(start), 20)
     }
 
     func testAbsoluteQueriesInAFilterRunOnce() throws {
-        let document = Value.array((0..<20_000).map { .number(Number(.int(Int64($0)))) })
+        let document = JSONValue.array((0..<20_000).map { .number(JSONNumber(.int(Int64($0)))) })
         let start = Date()
-        XCTAssertEqual(try Query("$[?count($..*) == 20000 && @ < $[5]]").values(in: document).count, 5)
+        XCTAssertEqual(try JSONPathQuery("$[?count($..*) == 20000 && @ < $[5]]").values(in: document).count, 5)
         XCTAssertLessThan(Date().timeIntervalSince(start), 20)
     }
 }

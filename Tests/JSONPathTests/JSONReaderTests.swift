@@ -105,7 +105,7 @@ final class JSONReaderTests: XCTestCase {
     func testWhitespaceBetweenTokens() throws {
         XCTAssertEqual(
             try JSONReader().parse(" [ 1 , 2 ] "),
-            .array([.number(Number(.int(1))), .number(Number(.int(2)))])
+            .array([.number(JSONNumber(.int(1))), .number(JSONNumber(.int(2)))])
         )
         XCTAssertEqual(
             try JSONReader().parse("{\n\"a\" : true\n}"),
@@ -123,6 +123,6 @@ final class JSONReaderTests: XCTestCase {
             }
             current = inner[0]
         }
-        XCTAssertEqual(current, .number(Number(.int(1))))
+        XCTAssertEqual(current, .number(JSONNumber(.int(1))))
     }
 }

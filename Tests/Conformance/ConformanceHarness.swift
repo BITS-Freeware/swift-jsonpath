@@ -84,7 +84,7 @@ enum ConformanceRunner {
 
     static func run(_ testCase: CTSCase) -> Failure? {
         do {
-            let query = try Query(testCase.selector)
+            let query = try JSONPathQuery(testCase.selector)
             if testCase.invalid {
                 return Failure(
                     name: testCase.name,
@@ -139,11 +139,11 @@ enum ConformanceRunner {
         }
     }
 
-    /// Converts a `JSONSerialization` object into a `Value` with the
+    /// Converts a `JSONSerialization` object into a `JSONValue` with the
     /// library's own bridge, so that both sides of a comparison have the
     /// same number semantics on every platform.
-    private static func value(from any: Any) throws -> Value {
-        try Value(json: any)
+    private static func value(from any: Any) throws -> JSONValue {
+        try JSONValue(json: any)
     }
 }
 

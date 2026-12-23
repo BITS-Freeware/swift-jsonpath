@@ -34,11 +34,11 @@ final class ValueTests: XCTestCase {
         XCTAssertEqual(
             try JSONReader().parse("[1, \"two\", null, true, [3]]"),
             .array([
-                .number(Number(.int(1))),
+                .number(JSONNumber(.int(1))),
                 .string("two"),
                 .null,
                 .bool(true),
-                .array([.number(Number(.int(3)))]),
+                .array([.number(JSONNumber(.int(3)))]),
             ])
         )
     }
@@ -106,9 +106,9 @@ final class ValueTests: XCTestCase {
     }
 
     func testDifferentKindsAreNotEqual() {
-        XCTAssertNotEqual(Value.null, Value.bool(false))
-        XCTAssertNotEqual(Value.bool(true), Value.number(Number(.int(1))))
-        XCTAssertNotEqual(Value.string("1"), Value.number(Number(.int(1))))
-        XCTAssertNotEqual(Value.array([]), Value.object([]))
+        XCTAssertNotEqual(JSONValue.null, JSONValue.bool(false))
+        XCTAssertNotEqual(JSONValue.bool(true), JSONValue.number(JSONNumber(.int(1))))
+        XCTAssertNotEqual(JSONValue.string("1"), JSONValue.number(JSONNumber(.int(1))))
+        XCTAssertNotEqual(JSONValue.array([]), JSONValue.object([]))
     }
 }

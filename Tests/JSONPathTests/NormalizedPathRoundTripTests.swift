@@ -25,23 +25,23 @@ final class NormalizedPathRoundTripTests: XCTestCase {
         "del\u{7f}char", "ctrl\u{1f}char", "unicode☺",
     ]
 
-    private func randomValue(_ rng: inout SplitMix64, depth: Int) -> Value {
+    private func randomValue(_ rng: inout SplitMix64, depth: Int) -> JSONValue {
         let kinds: [Int] = [0, 1, 2, 3, 4, 5]
         switch Int(rng.next() % UInt64(kinds.count)) {
         case 0: return .null
         case 1: return .bool(rng.next() % 2 == 0)
-        case 2: return .number(Number(.int(Int64(rng.next() % 1000) - 500)))
+        case 2: return .number(JSONNumber(.int(Int64(rng.next() % 1000) - 500)))
         case 3: return .string(names[Int(rng.next() % UInt64(names.count))])
         case 4:
             let n = Int(rng.next() % 4)
-            var arr: [Value] = []
+            var arr: [JSONValue] = []
             for _ in 0..<n { arr.append(randomValue(&rng, depth: depth + 1)) }
             return .array(arr)
         default:
             let n = Int(rng.next() % 4)
             // Sample distinct names so the object has unique member keys.
             var pool = names.shuffled(using: &rng)
-            var members: [(String, Value)] = []
+            var members: [(String, JSONValue)] = []
             for _ in 0..<n {
                 let key = pool.removeLast()
                 members.append((key, randomValue(&rng, depth: depth + 1)))
@@ -50,7 +50,7 @@ final class NormalizedPathRoundTripTests: XCTestCase {
         }
     }
 
-    private func randomQuery(_ rng: inout SplitMix64, doc: Value) -> String {
+    private func randomQuery(_ rng: inout SplitMix64, doc: JSONValue) -> String {
         var q = "$"
         var current = doc
         let steps = 1 + Int(rng.next() % 4)
@@ -118,7 +118,7 @@ final class NormalizedPathRoundTripTests: XCTestCase {
     }
 
     // Walk a document to the location named by a normalized path.
-    private func lookup(_ doc: Value, _ path: NormalizedPath) -> Value? {
+    private func lookup(_ doc: JSONValue, _ path: NormalizedPath) -> JSONValue? {
         var current = doc
         for step in path.steps {
             switch step {
@@ -143,7 +143,7 @@ final class NormalizedPathRoundTripTests: XCTestCase {
             var rng = SplitMix64(state: UInt64(seed) &* 0x9E3779B97F4A7C15)
             let doc = randomValue(&rng, depth: 0)
             let queryText = randomQuery(&rng, doc: doc)
-            guard let query = try? Query(queryText) else {
+            guard let query = try? JSONPathQuery(queryText) else {
                 XCTFail("seed \(seed): query '\(queryText)' did not parse")
                 continue
             }

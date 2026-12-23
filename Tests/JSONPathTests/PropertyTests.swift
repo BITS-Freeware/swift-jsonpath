@@ -39,24 +39,24 @@ struct ValueGenerator {
         return String(s)
     }
 
-    mutating func number() -> Number {
+    mutating func number() -> JSONNumber {
         switch rng.below(5) {
-        case 0: return Number(.int(Int64(rng.below(2001)) - 1000))
+        case 0: return JSONNumber(.int(Int64(rng.below(2001)) - 1000))
         case 1:
             let limit: Int64 = 9_007_199_254_740_991
-            return Number(.int(Int64(bitPattern: rng.next()) % limit))
-        case 2: return Number(.double(Double(rng.below(1_000_000)) / 64 - 7000.5))
+            return JSONNumber(.int(Int64(bitPattern: rng.next()) % limit))
+        case 2: return JSONNumber(.double(Double(rng.below(1_000_000)) / 64 - 7000.5))
         case 3:
             // Random finite doubles over the whole exponent range.
             let d = Double(bitPattern: rng.next())
-            return Number(.double(d.isFinite ? d : 1.5))
-        default: return Number(.double([0.1, 1e-300, 5e-324, 1.7976931348623157e308, 1e21, -2.5][rng.below(6)]))
+            return JSONNumber(.double(d.isFinite ? d : 1.5))
+        default: return JSONNumber(.double([0.1, 1e-300, 5e-324, 1.7976931348623157e308, 1e21, -2.5][rng.below(6)]))
         }
     }
 
     /// A value; containers are likely near the root and absent below
     /// depth 4. `depth` -1 always gives a container.
-    mutating func value(depth: Int = 0) -> Value {
+    mutating func value(depth: Int = 0) -> JSONValue {
         let pick = depth < 0 ? 4 + rng.below(4) : rng.below(depth >= 4 ? 4 : 8)
         switch pick {
         case 0: return .null
@@ -66,7 +66,7 @@ struct ValueGenerator {
         case 4, 5: return .array((0..<rng.below(5)).map { _ in value(depth: depth + 1) })
         default:
             var seen = Set<[UInt8]>()
-            var members: [(String, Value)] = []
+            var members: [(String, JSONValue)] = []
             for _ in 0..<rng.below(5) {
                 let name = string()
                 guard seen.insert(Array(name.utf8)).inserted else { continue }
@@ -97,7 +97,7 @@ final class PropertyTests: XCTestCase {
     /// descendant exactly once.
     func testNormalizedPathsOfDescendantsAreExactQueries() throws {
         var gen = ValueGenerator(rng: SplitMix64(seed: 0x5EED_0002))
-        let all = try Query("$..*")
+        let all = try JSONPathQuery("$..*")
         var total = 0
         for i in 0..<400 {
             let doc = gen.value(depth: -1)
@@ -110,7 +110,7 @@ final class PropertyTests: XCTestCase {
                 XCTAssertTrue(seen.insert(Array(text.utf8)).inserted, "duplicate \(text)")
                 XCTAssertEqual(NormalizedPath(string: text), node.path, text)
                 XCTAssertEqual(node.path.value(in: doc), node.value, text)
-                let again = try Query(text).evaluate(in: doc)
+                let again = try JSONPathQuery(text).evaluate(in: doc)
                 XCTAssertEqual(again.count, 1, text)
                 XCTAssertEqual(again.first?.value, node.value, text)
                 XCTAssertEqual(again.first?.path, node.path, text)
@@ -120,7 +120,7 @@ final class PropertyTests: XCTestCase {
         XCTAssertGreaterThan(total, 2000)
     }
 
-    static func descendantCount(_ v: Value) -> Int {
+    static func descendantCount(_ v: JSONValue) -> Int {
         switch v {
         case .array(let items): return items.reduce(items.count) { $0 + descendantCount($1) }
         case .object(let members): return members.reduce(members.count) { $0 + descendantCount($1.1) }

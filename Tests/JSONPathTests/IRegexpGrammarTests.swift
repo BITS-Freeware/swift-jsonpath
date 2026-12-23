@@ -75,8 +75,8 @@ final class IRegexpGrammarTests: XCTestCase {
         XCTAssertTrue(IRegexp.fullMatch("ababab", pattern: "(ab){1,}"))
         XCTAssertFalse(IRegexp.fullMatch("ababa", pattern: "(ab){1,}"))
         XCTAssertTrue(IRegexp.search("xaaay", pattern: "a{3,}"))
-        let doc = Value.array([.string("a"), .string("aaa")])
-        XCTAssertEqual(try Query("$[?match(@, 'a{2,}')]").values(in: doc), [.string("aaa")])
+        let doc = JSONValue.array([.string("a"), .string("aaa")])
+        XCTAssertEqual(try JSONPathQuery("$[?match(@, 'a{2,}')]").values(in: doc), [.string("aaa")])
     }
 
     /// Patterns are cached by their exact scalars: two patterns that are

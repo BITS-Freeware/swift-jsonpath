@@ -68,7 +68,7 @@ public struct NormalizedPath: Equatable, Hashable, Sendable, CustomStringConvert
     /// Applies the path to a document and returns the value at that
     /// location, or `nil` if the path does not resolve (a step that
     /// does not exist, or a step applied to the wrong kind of value).
-    public func value(in document: Value) -> Value? {
+    public func value(in document: JSONValue) -> JSONValue? {
         var current = document
         for step in steps {
             switch step {

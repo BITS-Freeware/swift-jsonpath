@@ -47,7 +47,7 @@ final class FuzzTests: XCTestCase {
             let base = suite[rng.below(suite.count)]
             let selector = mutate(Array(base.selector.utf8), &rng)
             let docBytes = mutate(Array(documents[rng.below(documents.count)]), &rng)
-            let query = try? Query(String(decoding: selector, as: UTF8.self))
+            let query = try? JSONPathQuery(String(decoding: selector, as: UTF8.self))
             let doc = try? JSONReader().parse(Data(docBytes))
             if query != nil { parsedQueries += 1 }
             if doc != nil { parsedDocuments += 1 }

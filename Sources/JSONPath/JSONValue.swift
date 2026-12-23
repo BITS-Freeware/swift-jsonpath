@@ -3,16 +3,16 @@
 // Objects keep their member order, and numbers every digit.
 
 /// A JSON value.
-public enum Value: Equatable, Sendable {
+public enum JSONValue: Equatable, Sendable {
     case null
     case bool(Bool)
-    case number(Number)
+    case number(JSONNumber)
     case string(String)
-    case array([Value])
+    case array([JSONValue])
     /// Object members in document order.
-    case object([(String, Value)])
+    case object([(String, JSONValue)])
 
-    public static func == (lhs: Value, rhs: Value) -> Bool {
+    public static func == (lhs: JSONValue, rhs: JSONValue) -> Bool {
         switch (lhs, rhs) {
         case (.null, .null):
             return true
@@ -55,7 +55,7 @@ public enum Value: Equatable, Sendable {
     }
 }
 
-extension Value: Hashable {
+extension JSONValue: Hashable {
     public func hash(into hasher: inout Hasher) {
         switch self {
         case .null:

@@ -5,7 +5,7 @@
 /// Integers in the `Int64` range are stored exactly as `Int64`; all other
 /// numbers are the nearest `Double`, together with their own text when the
 /// `Double` alone would change them. Comparisons are by the exact value.
-public struct Number: Equatable, Hashable, Sendable, CustomStringConvertible {
+public struct JSONNumber: Equatable, Hashable, Sendable, CustomStringConvertible {
     public enum Storage: Equatable, Hashable, Sendable {
         case int(Int64)
         case double(Double)
@@ -73,7 +73,7 @@ public struct Number: Equatable, Hashable, Sendable, CustomStringConvertible {
     public var description: String { text }
 
     // RFC 9535 2.3.5.2.2: numbers compare by value, so 1 == 1.0.
-    public static func == (lhs: Number, rhs: Number) -> Bool {
+    public static func == (lhs: JSONNumber, rhs: JSONNumber) -> Bool {
         if let a = lhs.exact, let b = rhs.exact { return a.digits == b.digits }
         if lhs.exact != nil || rhs.exact != nil {
             // Only an integer that no `Double` holds can still be equal.
@@ -92,7 +92,7 @@ public struct Number: Equatable, Hashable, Sendable, CustomStringConvertible {
         hasher.combine(doubleValue)
     }
 
-    static func < (lhs: Number, rhs: Number) -> Bool {
+    static func < (lhs: JSONNumber, rhs: JSONNumber) -> Bool {
         if case .int(let a) = lhs.storage, case .int(let b) = rhs.storage { return a < b }
         let (a, b) = (lhs.doubleValue, rhs.doubleValue)
         // Rounding keeps the order, so only equal ones need their digits.
