@@ -30,3 +30,4 @@ Older entries are in `docs/LOG.md`.
 - 2026-12-23: the Foundation bridges undo the 17-digit doubles of Apple platforms.
 - 2026-12-23: public types renamed so that none clashes with the standard library or Apple's SDKs (decision 0005).
 - 2026-12-23: version 0.2.0.
+- 2026-12-24: releases come from a workflow once CI passes on `main`.
