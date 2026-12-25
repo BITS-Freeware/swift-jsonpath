@@ -118,6 +118,10 @@ let data = JSONSerializer().data(for: document)
   type `JSONSerialization` cannot write, `.resultCount` when `single` gets
   the wrong number of nodes).
 
+## Web Pages
+
+- [swift-jsonpath on bristleconeit.com](https://bristleconeit.com/freeware/swift-jsonpath/): what it does, how to install it, and the release notes
+
 ## License
 
 MIT. See `LICENSE`.
